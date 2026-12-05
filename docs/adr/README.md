@@ -19,6 +19,7 @@ décidé, ses conséquences et les alternatives écartées.
 | [0012](0012-agregats-gold-par-territoire.md) | Agrégats gold par région et par département | Proposée | 2026-11-21 |
 | [0013](0013-ports-et-adaptateurs.md) | Ports et adaptateurs pour les systèmes externes | Proposée | 2026-12-05 |
 | [0014](0014-jobs-et-supervision.md) | Jobs déclarés en config et supervision des runs | Proposée | 2026-12-05 |
+| [0015](0015-sources-temps-reel.md) | Sources temps réel : RTE eco2mix, Open-Meteo et contours des régions | Proposée | 2026-12-05 |
 
 ## Ajouter une décision
 

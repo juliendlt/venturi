@@ -27,6 +27,9 @@ class LocalLandingStore:
         partial.replace(target)
         return self._landed(target)
 
+    def read(self, path: str) -> bytes:
+        return Path(path).read_bytes()
+
     def list_files(self, file_path: str) -> list[LandedFile]:
         folder = Path(self.resolve(file_path))
         if not folder.is_dir():

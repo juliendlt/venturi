@@ -127,8 +127,9 @@
       return `<tr>
         <td><b>${esc(s.label)}</b><div class="desc"><a href="${esc(s.source_url)}" target="_blank" rel="noopener">${esc(s.license)}</a></div></td>
         <td><span class="badge ${state}">${label}</span></td>
-        <td>${esc(when(s.latest_at))}<div class="desc">${age(s.latest_at)}${s.freshness_minutes ? ` · seuil ${every(s.freshness_minutes).replace("toutes les ", "").replace("tous les ", "")}` : ""}</div></td>
-        <td class="num">${int(s.file_count)}</td>
+        <td>${s.data_at ? esc(when(s.data_at)) + `<div class="desc">${age(s.data_at)}${s.freshness_minutes ? ` · seuil ${every(s.freshness_minutes).replace("toutes les ", "").replace("tous les ", "")}` : ""}</div>` : '<span class="desc">–</span>'}</td>
+        <td>${esc(when(s.latest_at))}<div class="desc">${age(s.latest_at)} · ${int(s.file_count)} fichier(s)</div></td>
+        <td class="num">${int(s.latest_rows)}</td>
       </tr>`;
     }).join("");
     const tables = data.tables.map(t => `<tr>
@@ -137,11 +138,11 @@
         <td class="num">${t.exists ? "v" + t.version : "–"}</td>
         <td class="num">${int(t.rows)}</td>
       </tr>`).join("");
-    return `<div class="two-cols">
+    return `<div>
       <div><h2>Fraîcheur des sources <small>landing</small></h2>
         <div class="card"><table class="grid">
-          <thead><tr><th>Source</th><th>État</th><th>Dernier fichier</th><th>Fichiers</th></tr></thead>
-          <tbody>${sources || '<tr><td colspan="4" class="empty">Aucune source déclarée.</td></tr>'}</tbody>
+          <thead><tr><th>Source</th><th>État</th><th>Donnée la plus récente</th><th>Dernière extraction</th><th>Lignes extraites</th></tr></thead>
+          <tbody>${sources || '<tr><td colspan="5" class="empty">Aucune source déclarée.</td></tr>'}</tbody>
         </table></div></div>
       <div><h2>Tables <small>Delta, dernière écriture</small></h2>
         <div class="card"><table class="grid">

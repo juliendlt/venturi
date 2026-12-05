@@ -19,3 +19,21 @@ oreol:
     - gold.wind_turbine
     - gold.wind_turbine_department
     - gold.wind_turbine_region
+
+eco2mix:
+  description: Production éolienne régionale RTE eco2mix, croisée avec la puissance OREOL
+  every_minutes: 60
+  pipelines:
+    - landing.eco2mix_regional
+    - bronze.regional_energy
+    - silver.regional_energy
+    - gold.regional_energy
+
+weather:
+  description: Vent Open-Meteo au centre des départements éoliens (dépend du job oreol)
+  every_minutes: 60
+  pipelines:
+    - landing.department_weather
+    - bronze.department_weather
+    - silver.department_weather
+    - gold.department_weather

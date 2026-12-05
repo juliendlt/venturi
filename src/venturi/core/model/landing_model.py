@@ -23,10 +23,15 @@ class LandingModel(BaseModel):
     file_path: str
     # Libellé de la source affiché dans l'application et dans les erreurs.
     label: str
+    # Nom court du bandeau d'attribution de la carte (US-05).
+    attribution: str
     license: str
     source_url: str
-    # Au-delà de ce délai sans nouveau fichier, la source est signalée en retard.
+    # Au-delà de ce délai sans donnée nouvelle, la source est signalée en retard.
     freshness_minutes: int | None = None
+    # Colonne datée de la table gold qui porte la donnée la plus récente de la source
+    # (`<clé gold>.<colonne>`) : la fraîcheur se juge sur la donnée, pas sur l'extraction.
+    freshness_column: str | None = None
     # Absent : fichier versionné dans data/raw, sans extraction automatique.
     extract: ExtractModel | None = None
 
@@ -37,6 +42,9 @@ class LandingsModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     oreol: dict[str, LandingModel] = {}
+    odre: dict[str, LandingModel] = {}
+    open_meteo: dict[str, LandingModel] = {}
+    geo: dict[str, LandingModel] = {}
 
     def items(self) -> list[tuple[str, str, LandingModel]]:
         """(source, clé, jeu de données) pour toutes les sources déclarées."""

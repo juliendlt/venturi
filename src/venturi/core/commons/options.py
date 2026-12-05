@@ -46,6 +46,15 @@ class CsvReadOptions(Options):
 
 
 @dataclass(frozen=True)
+class JsonReadOptions(Options):
+    # JSON Lines (un objet par ligne) par défaut ; multi_line pour un document unique.
+    multi_line: bool = False
+    encoding: str = "UTF-8"
+    # FAILFAST : une ligne malformée fait échouer la lecture (comme pour le CSV).
+    mode: str = "FAILFAST"
+
+
+@dataclass(frozen=True)
 class DeltaReadOptions(Options):
     # Time travel : au plus un des deux.
     version_as_of: int | None = None

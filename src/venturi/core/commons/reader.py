@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from ...config import PROJECT_ROOT
 from ..spark import on_databricks
-from .options import CsvReadOptions, DeltaReadOptions, Options
+from .options import CsvReadOptions, DeltaReadOptions, JsonReadOptions, Options
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, DataFrameReader, SparkSession
@@ -60,6 +60,27 @@ class CsvReader(Reader):
         schema: StructType | None = None,
     ):
         super().__init__(spark, options or CsvReadOptions())
+        self.file_path = file_path
+        self.schema = schema
+
+    def read(self) -> DataFrame:
+        reader = self._reader()
+        if self.schema is not None:
+            reader = reader.schema(self.schema)
+        return reader.load(self.file_path)
+
+
+class JsonReader(Reader):
+    format = "json"
+
+    def __init__(
+        self,
+        spark: SparkSession,
+        file_path: str,
+        options: JsonReadOptions | None = None,
+        schema: StructType | None = None,
+    ):
+        super().__init__(spark, options or JsonReadOptions())
         self.file_path = file_path
         self.schema = schema
 

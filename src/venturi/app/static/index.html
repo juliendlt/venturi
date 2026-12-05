@@ -79,6 +79,26 @@
   }
 
   .popup h2 { font-size: 14px; margin: 0 0 6px; }
+  .popup-wide { min-width: 320px; }
+  .popup .block { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+  .popup .block h3 { font-size: 12px; margin: 0 0 4px; text-transform: uppercase; letter-spacing: .04em; color: var(--accent-dark); }
+  .popup .note { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: #fff7e0; color: #6b4e00; font-size: 12px; }
+  .muted { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+  .src { font-size: 10.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+  .stale { font-size: 11px; font-weight: 600; color: #8a4b00; background: #fff1d6; border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+  .spark { display: flex; align-items: flex-end; gap: 8px; margin-top: 6px; font-size: 11px; color: var(--muted); }
+  .layers label { display: flex; align-items: center; gap: 6px; padding: 3px 0; cursor: pointer; }
+  .layer-legend { margin: 0 0 6px 22px; }
+  .legend-title { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+  .scale { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11px; }
+  .scale > span { display: inline-flex; align-items: center; gap: 4px; }
+  .swatch { width: 12px; height: 10px; border-radius: 2px; border: 1px solid rgba(0, 0, 0, .15); display: inline-block; }
+  .freshness { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+  .freshness li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px dashed var(--line); }
+  .freshness li span:first-child { color: var(--muted); }
+  .wind-icon { background: none; border: 0; }
+  .region-tip { font-size: 12.5px; }
+  .sup-attribution { margin-top: 28px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
   .popup table { border-collapse: collapse; }
   .popup td { padding: 1px 0; vertical-align: top; }
   .popup td:first-child { color: var(--muted); padding-right: 10px; white-space: nowrap; }
@@ -131,7 +151,7 @@
 
 <aside id="panel">
   <h1>VENTURI</h1>
-  <div class="sub">Parcs éoliens et aérogénérateurs – registre OREOL</div>
+  <div class="sub">Parc installé, production et vent – open data OREOL, RTE, Open-Meteo</div>
 
   <div class="section-title">Niveau affiché</div>
   <div id="levels"></div>
@@ -146,9 +166,20 @@
   <input id="search" list="farm-names" placeholder="Rechercher un parc…" autocomplete="off">
   <datalist id="farm-names"></datalist>
 
-  <div class="section-title">État du parc</div>
+  <div class="section-title">Couches</div>
+  <div class="layers">
+    <label><input type="checkbox" id="layer-energy" checked> Production éolienne par région <span class="src">RTE</span></label>
+    <div class="layer-legend" id="legend-energy"></div>
+    <label><input type="checkbox" id="layer-wind" checked> Vent par département <span class="src">Open-Meteo</span></label>
+    <div class="layer-legend" id="legend-wind"></div>
+  </div>
+
+  <div class="section-title">État du parc <span class="src">OREOL</span></div>
   <div class="legend" id="legend"></div>
   <div id="hint"></div>
+
+  <div class="section-title" style="margin-top:12px">Fraîcheur des données</div>
+  <div id="freshness"></div>
 </aside>
 
 <div id="status">Chargement des données…</div>
@@ -157,6 +188,7 @@
 <section id="view-supervision" class="view" role="tabpanel" aria-labelledby="tab-supervision" hidden>
   <div class="sup">
     <div id="supervision-content"><div class="empty">Chargement de la supervision…</div></div>
+    <footer class="sup-attribution" id="sup-attribution"></footer>
   </div>
 </section>
 
@@ -167,6 +199,7 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="/static/supervision.js"></script>
+<script src="/static/layers.js"></script>
 <script>
 // Niveaux de la vue groupée, du plus large au plus fin. Chaque niveau s'affiche
 // entre minZoom et maxZoom ; `zoom` est celui visé par le fil d'Ariane.
@@ -227,6 +260,7 @@ const DEPARTMENT_NAMES = {
 };
 const regionName = code => REGION_NAMES[code] || `Région ${code ?? "inconnue"}`;
 const departmentName = code => DEPARTMENT_NAMES[code] ? `${DEPARTMENT_NAMES[code]} (${code})` : `Département ${code ?? "inconnu"}`;
+window.departmentName = departmentName;
 
 const fmt = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 const fmt0 = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
@@ -240,7 +274,9 @@ L.control.zoom({ position: "topright" }).addTo(map);
 L.control.scale({ imperial: false }).addTo(map);
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
-  attribution: '&copy; contributeurs <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · données OREOL',
+  // L'attribution complète (OSM et chaque source, avec sa licence) est ajoutée au
+  // chargement des sources : voir layers.attributionHtml (US-05).
+  attribution: "",
 }).addTo(map);
 
 const groupLayer = L.layerGroup().addTo(map);
@@ -251,6 +287,9 @@ const labelLayer = L.layerGroup().addTo(map);
 let regions = [];
 let departments = [];
 let farms = [];
+let oreolUpdatedAt = null;
+const oreolSource = () => `<p class="muted">Source : registre OREOL, mis à jour le ${
+  oreolUpdatedAt ? new Date(oreolUpdatedAt).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" }) : "–"}</p>`;
 let turbines = [];
 const farmById = new Map();
 const turbinesByFarm = new Map();
@@ -270,14 +309,27 @@ function groupRows(group) {
       <tr><td>Constructeur principal</td><td>${esc(group.manufacturer)}</td></tr>`;
 }
 
+// Fiche région : parc installé (OREOL) et production mesurée (RTE), côte à côte (US-03).
 function regionPopup(region) {
-  return `<div class="popup">
+  return `<div class="popup popup-wide">
     <h2>${esc(regionName(region.code))}</h2>
+    <div class="block"><h3>Parc installé <span class="src">OREOL</span></h3>
     <table>
       <tr><td>Départements</td><td>${int(region.department_count)}</td></tr>${groupRows(region)}
-    </table>
+    </table>${oreolSource()}</div>
+    ${window.layers.energyBlock(region.code)}
     <button type="button" data-drill>Voir les départements</button>
   </div>`;
+}
+
+// Clic sur une région de la choroplèthe : même fiche, à l'endroit du clic.
+function openRegionAt(code, latlng) {
+  const region = regions.find(r => r.code === code);
+  const html = region ? regionPopup(region) : `<div class="popup popup-wide"><h2>${esc(regionName(code))}</h2>
+      <p class="muted">Aucun aérogénérateur recensé par OREOL.</p>${window.layers.energyBlock(code)}</div>`;
+  const popup = L.popup({ maxWidth: 380 }).setLatLng(latlng).setContent(html).openOn(map);
+  const button = popup.getElement().querySelector("button[data-drill]");
+  if (button && region) button.addEventListener("click", () => zoomToGroup(region, LEVELS[1]));
 }
 
 function departmentPopup(department) {
@@ -285,7 +337,7 @@ function departmentPopup(department) {
     <h2>${esc(departmentName(department.code))}</h2>
     <table>
       <tr><td>Région</td><td>${esc(regionName(department.region))}</td></tr>${groupRows(department)}
-    </table>
+    </table>${oreolSource()}
     <button type="button" data-drill>Voir les parcs</button>
   </div>`;
 }
@@ -301,7 +353,7 @@ function farmPopup(farm) {
       <tr><td>Constructeur</td><td>${esc(farm.manufacturer)}</td></tr>
       <tr><td>Mise en service</td><td>${esc(farm.commissioning_date)}</td></tr>
       <tr><td>Département</td><td>${esc(departmentName(farm.department))}</td></tr>
-    </table>
+    </table>${oreolSource()}
     <button type="button" data-drill>Voir les éoliennes</button>
   </div>`;
 }
@@ -318,13 +370,13 @@ function turbinePopup(turbine) {
       <tr><td>Hauteur en bout de pale</td><td>${num(turbine.tip_height_m, "m")}</td></tr>
       <tr><td>Hauteur du moyeu</td><td>${num(turbine.hub_height_m, "m")}</td></tr>
       <tr><td>Diamètre du rotor</td><td>${num(turbine.rotor_diameter_m, "m")}</td></tr>
-    </table>
+    </table>${oreolSource()}
   </div>`;
 }
 
 // Ouvre la fiche et branche son bouton « Voir … » sur la descente au niveau suivant.
 function bindPopup(layer, html, drill) {
-  layer.bindPopup(html);
+  layer.bindPopup(html, { maxWidth: 380 });
   layer.on("popupopen", event => {
     const button = event.popup.getElement().querySelector("button[data-drill]");
     if (button) button.addEventListener("click", drill);
@@ -471,6 +523,7 @@ function draw() {
   document.getElementById("hint").textContent =
     HINTS[level.key] + (grouped ? " Le filtre par état s'applique à partir du niveau « Parcs »." : "");
   updateViewStats();
+  window.layers.sendRegionsBack();
 }
 
 // --- Panneau ----------------------------------------------------------------
@@ -582,8 +635,38 @@ async function start() {
   buildSearch();
   map.on("moveend", draw);
   map.on("popupclose", () => setTimeout(draw, 0));
+  oreolUpdatedAt = farms.reduce((max, f) => (f.updated_at && (!max || f.updated_at > max) ? f.updated_at : max), null);
   draw();
   document.getElementById("status").remove();
+  try {
+    await startLayers();
+  } catch (error) {
+    // Les couches temps réel sont un plus : leur échec laisse la carte OREOL utilisable.
+    console.error(error);
+    document.getElementById("legend-energy").innerHTML =
+      `<p class="muted">Couches temps réel indisponibles : ${esc(error.message)}</p>`;
+  }
+}
+
+// Couches temps réel : chargées après la carte OREOL, qui reste utilisable si elles échouent.
+async function startLayers() {
+  const { energyCount, weatherCount } = await window.layers.load(map, openRegionAt);
+  document.getElementById("legend-energy").innerHTML = energyCount
+    ? window.layers.legendHtml("energy") : '<p class="muted">Aucune donnée : lancer le job <code>eco2mix</code>.</p>';
+  document.getElementById("legend-wind").innerHTML = weatherCount
+    ? window.layers.legendHtml("wind") : '<p class="muted">Aucune donnée : lancer le job <code>weather</code>.</p>';
+  for (const kind of ["energy", "wind"]) {
+    const box = document.getElementById(`layer-${kind}`);
+    window.layers.setVisible(kind, box.checked);
+    box.addEventListener("change", () => window.layers.setVisible(kind, box.checked));
+  }
+  document.getElementById("freshness").innerHTML = window.layers.freshnessHtml(oreolUpdatedAt);
+  const attribution = window.layers.attributionHtml();
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+  map.attributionControl.addAttribution(attribution);
+  document.getElementById("sup-attribution").innerHTML = "Sources : " + attribution;
+  // Les fiches des bulles déjà dessinées n'avaient pas encore la production RTE.
+  draw();
 }
 
 start().catch(error => {

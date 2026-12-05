@@ -84,16 +84,51 @@ class DatasetCache:
             return self._body
 
 
+class LandedFileDataset:
+    """Dernier fichier d'un jeu de la landing servi tel quel (contours des régions).
+
+    Relu seulement quand un fichier plus récent apparaît ; sans fichier, `empty`.
+    """
+
+    def __init__(self, landing_store, file_path: str, empty: Any):
+        self.landing_store = landing_store
+        self.file_path = file_path
+        self._empty = gzip.compress(to_json(empty))
+        self._path: str | None = None
+        self._body = self._empty
+
+    def get(self) -> bytes:
+        files = self.landing_store.list_files(self.file_path)
+        if not files:
+            return self._empty
+        if files[0].path != self._path:
+            self._body = gzip.compress(self.landing_store.read(files[0].path))
+            self._path = files[0].path
+        return self._body
+
+
+class StaticDataset:
+    """Contenu calculé une fois au démarrage (métadonnées de la config)."""
+
+    def __init__(self, payload: Any):
+        self._body = gzip.compress(to_json(payload))
+
+    def get(self) -> bytes:
+        return self._body
+
+
 def build_routes(refresh_seconds: int) -> tuple[dict[str, DatasetCache], MonitoringService]:
     platform = load_platform()
     tables = load_tables()
+    landing = load_landing()
     reader = build_table_reader(platform, PROJECT_ROOT)
+    landing_store = build_landing_store(platform, PROJECT_ROOT)
     monitoring = MonitoringService(
         store=build_run_store(platform, PROJECT_ROOT),
         reader=reader,
-        landing_store=build_landing_store(platform, PROJECT_ROOT),
+        landing_store=landing_store,
         tables=tables,
-        landing=load_landing(),
+        landing=landing,
         jobs_loader=load_jobs,
     )
 
@@ -106,6 +141,16 @@ def build_routes(refresh_seconds: int) -> tuple[dict[str, DatasetCache], Monitor
         "/api/departments": cache(["wind_turbine_department"], lambda: datasets.departments(reader, gold["wind_turbine_department"])),
         "/api/farms": cache(["wind_farm"], lambda: datasets.farms(reader, gold["wind_farm"])),
         "/api/turbines": cache(["wind_turbine"], lambda: datasets.turbines(reader, gold["wind_turbine"])),
+        "/api/energy": cache(["regional_energy"], lambda: datasets.regional_energy(reader, gold["regional_energy"])),
+        "/api/weather": cache(["department_weather"], lambda: datasets.department_weather(reader, gold["department_weather"])),
+        "/api/geo/regions": LandedFileDataset(
+            landing_store, landing.geo["region_boundary"].file_path, {"type": "FeatureCollection", "features": []}
+        ),
+        # Source, licence et lien de chaque jeu, pour l'attribution affichée (US-05).
+        "/api/sources": StaticDataset({
+            f"{source}.{key}": {"label": item.label, "attribution": item.attribution, "license": item.license, "url": item.source_url}
+            for source, key, item in landing.items()
+        }),
     }
     return routes, monitoring
 

@@ -6,11 +6,24 @@ Préparation des données du projet **VENTURI** : analyse des pertes de producti
 
 Les données suivent une architecture en médaillon :
 
-| Zone | Rôle | État |
+| Zone | Rôle | Tables |
 |---|---|---|
-| `bronze` | Copie fidèle des sources, toutes colonnes en chaîne | registre OREOL (parcs, aérogénérateurs) |
-| `silver` | Données typées et nettoyées, par entité métier | `wind_farm`, `wind_turbine` |
-| `gold` | Tables d'analyse (dimensions, faits, agrégats) | `dim_wind_farm`, `dim_wind_turbine`, `agg_wind_turbine_department`, `agg_wind_turbine_region` |
+| `landing` | Fichiers bruts extraits des API, horodatés | `data/raw/<source>/` |
+| `bronze` | Copie fidèle des sources, toutes colonnes en chaîne | OREOL (parcs, aérogénérateurs), `odre_eco2mix_regional_tr`, `open_meteo_current` |
+| `silver` | Données typées et nettoyées, par entité métier | `wind_farm`, `wind_turbine`, `regional_energy`, `department_weather` |
+| `gold` | Tables d'analyse (dimensions, faits, agrégats) | `dim_wind_farm`, `dim_wind_turbine`, `agg_wind_turbine_department`, `agg_wind_turbine_region`, `fact_regional_energy_15min`, `fact_department_weather_15min` |
+
+## Sources
+
+| Source | Contenu | Licence | Job |
+|---|---|---|---|
+| Registre OREOL | Parcs et aérogénérateurs : puissance, position, état | Licence Ouverte Etalab 2.0 | `oreol`, chaque jour |
+| [RTE eco2mix régional](https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-tr/) (ODRÉ) | Production par filière, consommation, taux de charge et de couverture éolien, par région et par quart d'heure | Licence Ouverte Etalab 2.0 | `eco2mix`, toutes les heures |
+| [Open-Meteo](https://open-meteo.com/) | Vent à 10 m et 100 m, rafales, direction, température, au centre des départements éoliens | CC BY 4.0 | `weather`, toutes les heures |
+| [france-geojson](https://github.com/gregoiredavid/france-geojson) | Contours simplifiés des régions | Licence Ouverte Etalab 2.0 | fichier versionné |
+
+Les sources du cadrage (SCADA La Haute Borne, réanalyse ERA5, prix ENTSO-E) sont la
+prochaine étape ([backlog](docs/backlog.md)).
 
 ## Prérequis
 
@@ -23,6 +36,8 @@ Les données suivent une architecture en médaillon :
 uv sync                          # installe l'environnement et les commandes
 uv run venturi --list            # pipelines et jobs disponibles
 uv run venturi --job oreol       # lance un job : tous ses pipelines, dans l'ordre
+uv run venturi --job eco2mix     # production RTE (après oreol)
+uv run venturi --job weather     # vent Open-Meteo (après oreol)
 uv run venturi --all             # lance tous les jobs de config/jobs.yaml
 uv run venturi-map               # carte et supervision : http://127.0.0.1:8050/
 uv run pytest                    # tests (sans Spark ni réseau)
@@ -36,8 +51,11 @@ lancés » ; les autres jobs continuent. Un pipeline seul se lance aussi par son
 L'application a deux onglets :
 
 - **Carte** : une bulle par région, puis par département, puis un point par parc,
-  puis les aérogénérateurs, selon le zoom. Chaque niveau affiche ses chiffres clés
-  et un clic descend au suivant.
+  puis les aérogénérateurs, selon le zoom. Les régions sont colorées selon le taux
+  de charge éolien publié par RTE ; la fiche d'une région met côte à côte le parc
+  installé (OREOL) et la production mesurée (RTE), avec la courbe des 24 dernières
+  heures. Des flèches donnent le vent à 100 m par département. Chaque chiffre
+  porte sa source et sa date.
 - **Supervision** : runs des dernières 24 heures, erreurs, dernier état de chaque
   pipeline, historique et logs d'un run, fraîcheur des sources et des tables.
 

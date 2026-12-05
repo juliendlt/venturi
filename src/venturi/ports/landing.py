@@ -27,6 +27,10 @@ class LandingStore(Protocol):
         """Supprime les fichiers déposés avant `before` ; retourne leur nombre."""
         ...
 
+    def read(self, path: str) -> bytes:
+        """Contenu d'un fichier listé par `list_files`."""
+        ...
+
     def resolve(self, file_path: str) -> str:
         """Emplacement lisible par Spark ou par l'application."""
         ...
