@@ -13,11 +13,11 @@ class BronzeWindFarm(Pipeline):
     table_key = "wind_farm"
 
     def run(self, context: Context) -> None:
-        source = str(context.project_root / context.landing.oreol[self.landing_key].file_path)
+        source = context.landing_store.resolve(context.landing.oreol[self.landing_key].file_path)
         table = context.tables.bronze[self.table_key]
 
         context.logger.info("Lecture de %s", source)
         df = CsvReader(context.spark, source, schema=wind_farm_schema).read()
 
         context.logger.info("Écriture de %s", table.full_table_name)
-        write_table(df, table, mode="overwrite")
+        context.run.output(table.full_table_name, write_table(df, table, mode="overwrite"))

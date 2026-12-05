@@ -1,8 +1,9 @@
-"""Carte interactive des parcs éoliens : `venturi-map`.
+"""Carte interactive et supervision : `venturi-map` (ADR 0011, complété par 0013 et 0014).
 
-Au démarrage, les tables gold (dimensions et agrégats) sont lues une fois avec Spark et gardées en
-mémoire (quelques milliers de lignes), puis Spark est arrêté. Un petit serveur HTTP
-de la bibliothèque standard sert ensuite la page et les jeux de données.
+Le serveur lit les tables gold par le port `TableReader` (sans Spark) et la
+supervision par le port `RunStore`, choisis dans `config/platform.yaml`. Un jeu de
+données est recalculé seulement quand la version d'une de ses tables change : la
+carte suit les jobs du planificateur sans redémarrage.
 """
 
 from __future__ import annotations
@@ -11,145 +12,146 @@ import argparse
 import gzip
 import json
 import logging
+import threading
+import time
 import webbrowser
+from collections.abc import Callable
+from datetime import UTC, date, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
-from pyspark.sql import functions as F
-
-from ..config import load_tables
-from ..core.commons.reader import read_table
-from ..core.spark import build_spark
+from ..bootstrap import build_landing_store, build_run_store, build_table_reader
+from ..config import PROJECT_ROOT, load_jobs, load_landing, load_platform, load_tables
+from ..core.model.table_model import TableModel
+from . import datasets
+from .monitoring import MonitoringService
 
 STATIC_DIR = Path(__file__).parent / "static"
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+}
 
 logger = logging.getLogger("venturi.app")
 
 
-def load_data() -> dict[str, bytes]:
-    """Lit les tables gold et retourne, par route, le JSON compressé à servir."""
+def _json_default(value: Any) -> str:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    raise TypeError(f"type non sérialisable : {type(value).__name__}")
+
+
+def to_json(payload: Any) -> bytes:
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=_json_default).encode("utf-8")
+
+
+class DatasetCache:
+    """JSON compressé d'un jeu de données, recalculé quand ses tables changent de version."""
+
+    def __init__(self, reader, tables: list[TableModel], build: Callable[[], Any], refresh_seconds: int):
+        self.reader = reader
+        self.tables = tables
+        self.build = build
+        self.refresh_seconds = refresh_seconds
+        self._lock = threading.Lock()
+        self._checked_at = 0.0
+        self._versions: tuple | None = None
+        self._body = b""
+
+    def get(self) -> bytes:
+        with self._lock:
+            if time.monotonic() - self._checked_at >= self.refresh_seconds:
+                self._checked_at = time.monotonic()
+                versions = tuple(getattr(self.reader.info(table), "version", None) for table in self.tables)
+                if versions != self._versions:
+                    started = time.monotonic()
+                    self._body = gzip.compress(to_json(self.build()))
+                    self._versions = versions
+                    logger.info("Jeu de données recalculé (versions %s) en %.2f s", versions, time.monotonic() - started)
+            return self._body
+
+
+def build_routes(refresh_seconds: int) -> tuple[dict[str, DatasetCache], MonitoringService]:
+    platform = load_platform()
     tables = load_tables()
-    spark = build_spark("venturi-map")
-    try:
-        regions = (
-            read_table(spark, tables.gold["wind_turbine_region"])
-            .select(
-                F.col("region_code").alias("code"),
-                F.col("department_count").alias("department_count"),
-                F.col("farm_count").alias("farm_count"),
-                F.col("turbine_count").alias("turbine_count"),
-                F.col("capacity_mw").alias("capacity_mw"),
-                F.col("operating_turbine_count").alias("operating_turbine_count"),
-                F.col("operating_capacity_mw").alias("operating_capacity_mw"),
-                F.col("avg_turbine_capacity_mw").alias("avg_turbine_capacity_mw"),
-                F.col("max_tip_height_m").alias("max_tip_height_m"),
-                F.col("main_manufacturer").alias("manufacturer"),
-                F.round(F.col("longitude"), 5).alias("lon"),
-                F.round(F.col("latitude"), 5).alias("lat"),
-                F.round(F.col("min_longitude"), 5).alias("west"),
-                F.round(F.col("max_longitude"), 5).alias("east"),
-                F.round(F.col("min_latitude"), 5).alias("south"),
-                F.round(F.col("max_latitude"), 5).alias("north"),
-            )
-            .collect()
-        )
-        departments = (
-            read_table(spark, tables.gold["wind_turbine_department"])
-            .select(
-                F.col("department_code").alias("code"),
-                F.col("region_code").alias("region"),
-                F.col("farm_count").alias("farm_count"),
-                F.col("turbine_count").alias("turbine_count"),
-                F.col("capacity_mw").alias("capacity_mw"),
-                F.col("operating_turbine_count").alias("operating_turbine_count"),
-                F.col("operating_capacity_mw").alias("operating_capacity_mw"),
-                F.col("avg_turbine_capacity_mw").alias("avg_turbine_capacity_mw"),
-                F.col("max_tip_height_m").alias("max_tip_height_m"),
-                F.col("main_manufacturer").alias("manufacturer"),
-                F.round(F.col("longitude"), 5).alias("lon"),
-                F.round(F.col("latitude"), 5).alias("lat"),
-                F.round(F.col("min_longitude"), 5).alias("west"),
-                F.round(F.col("max_longitude"), 5).alias("east"),
-                F.round(F.col("min_latitude"), 5).alias("south"),
-                F.round(F.col("max_latitude"), 5).alias("north"),
-            )
-            .collect()
-        )
-        farms = (
-            read_table(spark, tables.gold["wind_farm"])
-            .select(
-                F.col("farm_id").alias("id"),
-                F.col("farm_name").alias("name"),
-                F.col("department_code").alias("department"),
-                F.col("capacity_mw").alias("capacity_mw"),
-                F.col("turbine_count").alias("turbine_count"),
-                F.col("located_turbine_count").alias("located_turbine_count"),
-                F.col("main_manufacturer").alias("manufacturer"),
-                F.col("commissioning_date").cast("string").alias("commissioning_date"),
-                F.col("operating_state").alias("state"),
-                F.col("permit_status").alias("permit_status"),
-                F.round(F.col("longitude"), 5).alias("lon"),
-                F.round(F.col("latitude"), 5).alias("lat"),
-            )
-            .collect()
-        )
-        turbines = (
-            read_table(spark, tables.gold["wind_turbine"])
-            .select(
-                F.col("turbine_id").alias("id"),
-                F.col("turbine_name").alias("name"),
-                F.col("farm_id").alias("farm_id"),
-                F.col("commune_name").alias("commune"),
-                F.col("capacity_mw").alias("capacity_mw"),
-                F.col("tip_height_m").alias("tip_height_m"),
-                F.col("hub_height_m").alias("hub_height_m"),
-                F.col("rotor_diameter_m").alias("rotor_diameter_m"),
-                F.col("manufacturer").alias("manufacturer"),
-                F.col("model").alias("model"),
-                F.round(F.col("longitude"), 5).alias("lon"),
-                F.round(F.col("latitude"), 5).alias("lat"),
-            )
-            .collect()
-        )
-    finally:
-        spark.stop()
-
-    logger.info(
-        "%d régions, %d départements, %d parcs et %d aérogénérateurs chargés",
-        len(regions), len(departments), len(farms), len(turbines),
+    reader = build_table_reader(platform, PROJECT_ROOT)
+    monitoring = MonitoringService(
+        store=build_run_store(platform, PROJECT_ROOT),
+        reader=reader,
+        landing_store=build_landing_store(platform, PROJECT_ROOT),
+        tables=tables,
+        landing=load_landing(),
+        jobs_loader=load_jobs,
     )
-    return {
-        "/api/regions": _to_gzipped_json([row.asDict() for row in regions]),
-        "/api/departments": _to_gzipped_json([row.asDict() for row in departments]),
-        "/api/farms": _to_gzipped_json([row.asDict() for row in farms]),
-        "/api/turbines": _to_gzipped_json([row.asDict() for row in turbines]),
+
+    def cache(keys: list[str], build: Callable[[], Any]) -> DatasetCache:
+        return DatasetCache(reader, [tables.gold[key] for key in keys], build, refresh_seconds)
+
+    gold = tables.gold
+    routes = {
+        "/api/regions": cache(["wind_turbine_region"], lambda: datasets.regions(reader, gold["wind_turbine_region"])),
+        "/api/departments": cache(["wind_turbine_department"], lambda: datasets.departments(reader, gold["wind_turbine_department"])),
+        "/api/farms": cache(["wind_farm"], lambda: datasets.farms(reader, gold["wind_farm"])),
+        "/api/turbines": cache(["wind_turbine"], lambda: datasets.turbines(reader, gold["wind_turbine"])),
     }
+    return routes, monitoring
 
 
-def _to_gzipped_json(rows: list[dict]) -> bytes:
-    return gzip.compress(json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-
-
-def build_handler(data: dict[str, bytes]) -> type[BaseHTTPRequestHandler]:
-    index = gzip.compress((STATIC_DIR / "index.html").read_bytes())
-
+def build_handler(routes: dict[str, DatasetCache], monitoring: MonitoringService) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            path = self.path.split("?", 1)[0]
-            if path == "/":
-                self._send(index, "text/html; charset=utf-8")
-            elif path in data:
-                self._send(data[path], "application/json; charset=utf-8")
-            else:
-                self.send_error(HTTPStatus.NOT_FOUND)
+            url = urlsplit(self.path)
+            path, query = url.path, parse_qs(url.query)
+            try:
+                if path == "/":
+                    self._static("index.html")
+                elif path.startswith("/static/"):
+                    self._static(path.removeprefix("/static/"))
+                elif path in routes:
+                    self._send(routes[path].get(), "application/json; charset=utf-8", compressed=True)
+                elif path == "/api/health":
+                    self._json({"status": "ok", "time": datetime.now(UTC)})
+                elif path == "/api/monitoring/overview":
+                    self._json(monitoring.overview())
+                elif path == "/api/monitoring/runs":
+                    limit = min(int(query.get("limit", ["50"])[0]), 500)
+                    self._json(monitoring.runs(limit, query.get("pipeline", [None])[0]))
+                elif path.startswith("/api/monitoring/runs/"):
+                    detail = monitoring.run_detail(path.removeprefix("/api/monitoring/runs/"))
+                    self._json(detail) if detail else self.send_error(HTTPStatus.NOT_FOUND)
+                elif path == "/api/monitoring/freshness":
+                    self._json(monitoring.freshness())
+                else:
+                    self.send_error(HTTPStatus.NOT_FOUND)
+            except Exception:
+                logger.exception("Erreur sur %s", path)
+                self.send_error(HTTPStatus.INTERNAL_SERVER_ERROR)
 
-        def _send(self, body: bytes, content_type: str) -> None:
-            # Tous les navigateurs acceptent gzip : le contenu est servi compressé.
+        def _static(self, name: str) -> None:
+            file = (STATIC_DIR / name).resolve()
+            # Seuls les fichiers du dossier static, aux extensions connues, sont servis.
+            if file.parent != STATIC_DIR.resolve() or file.suffix not in CONTENT_TYPES or not file.is_file():
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            self._send(gzip.compress(file.read_bytes()), CONTENT_TYPES[file.suffix], compressed=True)
+
+        def _json(self, payload: Any) -> None:
+            self._send(gzip.compress(to_json(payload)), "application/json; charset=utf-8", compressed=True)
+
+        def _send(self, body: bytes, content_type: str, compressed: bool) -> None:
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", content_type)
-            self.send_header("Content-Encoding", "gzip")
+            if compressed:
+                # Tous les navigateurs acceptent gzip : le contenu est servi compressé.
+                self.send_header("Content-Encoding", "gzip")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             self.wfile.write(body)
 
@@ -160,19 +162,17 @@ def build_handler(data: dict[str, bytes]) -> type[BaseHTTPRequestHandler]:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="venturi-map", description="Carte interactive des parcs éoliens.")
-    parser.add_argument("--port", type=int, default=8050)
+    platform = load_platform()
+    parser = argparse.ArgumentParser(prog="venturi-map", description="Carte interactive et supervision VENTURI.")
+    parser.add_argument("--host", default=platform.server.host)
+    parser.add_argument("--port", type=int, default=platform.server.port)
     parser.add_argument("--no-browser", action="store_true", help="n'ouvre pas le navigateur")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level="INFO", format="%(asctime)s %(levelname)s %(name)s - %(message)s")
-
-    logger.info("Lecture des tables gold (démarrage de Spark)…")
-    data = load_data()
-
-    # Écoute sur la boucle locale uniquement : l'app n'est pas exposée sur le réseau.
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), build_handler(data))
-    url = f"http://127.0.0.1:{args.port}/"
+    routes, monitoring = build_routes(platform.server.refresh_seconds)
+    server = ThreadingHTTPServer((args.host, args.port), build_handler(routes, monitoring))
+    url = f"http://{'127.0.0.1' if args.host == '0.0.0.0' else args.host}:{args.port}/"
     logger.info("Carte disponible sur %s (Ctrl+C pour arrêter)", url)
     if not args.no_browser:
         webbrowser.open(url)

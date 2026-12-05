@@ -1,0 +1,21 @@
+# Jobs : enchaînements de pipelines (ADR 0014).
+#
+# Un job s'exécute dans un seul processus et une seule session Spark, pipeline par
+# pipeline dans l'ordre de la liste. Si un pipeline échoue, les suivants du même job
+# ne sont pas lancés (statut « non lancé ») ; les autres jobs continuent.
+#
+# every_minutes : délai entre deux lancements par le planificateur
+#                 (`venturi-scheduler`) ; absent : lancement manuel seulement.
+
+oreol:
+  description: Registre OREOL des parcs et aérogénérateurs, du fichier brut au gold
+  every_minutes: 1440
+  pipelines:
+    - bronze.wind_farm
+    - bronze.wind_turbine
+    - silver.wind_farm
+    - silver.wind_turbine
+    - gold.wind_farm
+    - gold.wind_turbine
+    - gold.wind_turbine_department
+    - gold.wind_turbine_region

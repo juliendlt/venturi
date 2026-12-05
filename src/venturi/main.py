@@ -1,54 +1,89 @@
-"""Point d'entrée : `venturi <pipeline>` ou `venturi --list`."""
+"""Point d'entrée : `venturi <pipeline>`, `venturi --job <job>`, `venturi --all` ou `venturi --list`."""
+
+from __future__ import annotations
 
 import argparse
 import logging
+import sys
 
-from .config import PROJECT_ROOT, load_landing, load_tables
-from .core.context import Context
-from .core.spark import build_spark
+from .bootstrap import build_landing_store, build_run_store, build_source_client
+from .config import PROJECT_ROOT, load_jobs, load_landing, load_platform, load_tables
+from .core.runner import Runtime, run_job, run_pipeline
+from .core.spark import SparkProvider
 from .pipeline.registry import PIPELINES
+
+logger = logging.getLogger("venturi.main")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="venturi", description="Lance un pipeline VENTURI.")
-    parser.add_argument("pipeline", nargs="?", choices=sorted(PIPELINES), help="pipeline à lancer")
-    parser.add_argument("--list", action="store_true", help="affiche les pipelines disponibles")
+    jobs = load_jobs()
+    parser = argparse.ArgumentParser(prog="venturi", description="Lance un pipeline ou un job VENTURI.")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("pipeline", nargs="?", choices=sorted(PIPELINES), help="pipeline à lancer")
+    target.add_argument("--job", choices=sorted(name for name, _ in jobs.items()), help="job de config/jobs.yaml à lancer")
+    target.add_argument("--all", action="store_true", help="lance tous les jobs, dans l'ordre de config/jobs.yaml")
+    target.add_argument("--list", action="store_true", help="affiche les pipelines et les jobs disponibles")
     parser.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
     args = parser.parse_args(argv)
-    if not args.list and args.pipeline is None:
-        parser.error("indiquer un pipeline, ou --list pour voir ceux disponibles")
+    if not (args.list or args.all or args.job or args.pipeline):
+        parser.error("indiquer un pipeline, --job, --all, ou --list pour voir ceux disponibles")
     return args
 
 
-def build_context(pipeline_name: str, log_level: str) -> Context:
-    logging.basicConfig(level=log_level, format="%(asctime)s %(levelname)s %(name)s - %(message)s")
-    return Context(
-        spark=build_spark(f"venturi-{pipeline_name}"),
+def print_catalog() -> None:
+    print("Pipelines :")
+    for name, pipeline in sorted(PIPELINES.items()):
+        print(f"  {name:<32}{pipeline.description}")
+    print("\nJobs (config/jobs.yaml) :")
+    for name, job in load_jobs().items():
+        every = f"toutes les {job.every_minutes} min" if job.every_minutes else "manuel"
+        print(f"  {name:<32}{job.description} ({len(job.pipelines)} pipelines, {every})")
+
+
+def build_runtime(app_name: str) -> Runtime:
+    platform = load_platform()
+    return Runtime(
         tables=load_tables(),
         landing=load_landing(),
-        logger=logging.getLogger(f"venturi.{pipeline_name}"),
         project_root=PROJECT_ROOT,
+        run_store=build_run_store(platform, PROJECT_ROOT),
+        source_client=build_source_client(platform),
+        landing_store=build_landing_store(platform, PROJECT_ROOT),
+        spark=SparkProvider(app_name),
     )
 
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-
     if args.list:
-        for name, pipeline in sorted(PIPELINES.items()):
-            print(f"{name:<24}{pipeline.description}")
+        print_catalog()
         return
 
-    context = build_context(args.pipeline, args.log_level)
-    context.logger.info("Début du pipeline")
+    logging.basicConfig(level=args.log_level, format="%(asctime)s %(levelname)s %(name)s - %(message)s")
+    jobs = load_jobs()
+    if args.pipeline:
+        selected = [(None, [args.pipeline])]
+    elif args.job:
+        selected = [(args.job, jobs[args.job].pipelines)]
+    else:
+        selected = [(name, job.pipelines) for name, job in jobs.items()]
+
+    runtime = build_runtime(f"venturi-{args.job or args.pipeline or 'all'}")
+    succeeded = True
     try:
-        PIPELINES[args.pipeline]().run(context)
-    except Exception:
-        context.logger.exception("Échec du pipeline")
-        raise
+        for job, names in selected:
+            pipelines = [PIPELINES[name] for name in names]
+            if job is None:
+                ok = run_pipeline(runtime, pipelines[0])
+            else:
+                logger.info("Début du job %s (%d pipelines)", job, len(pipelines))
+                ok = run_job(runtime, job, pipelines)
+                logger.log(logging.INFO if ok else logging.ERROR, "Fin du job %s : %s", job, "succès" if ok else "échec")
+            succeeded = succeeded and ok
     finally:
-        context.spark.stop()
-    context.logger.info("Fin du pipeline")
+        runtime.spark.stop()
+    if not succeeded:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

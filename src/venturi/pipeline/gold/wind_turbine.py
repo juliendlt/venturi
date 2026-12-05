@@ -71,4 +71,4 @@ class GoldWindTurbine(Pipeline):
         farm = read_table(context.spark, farm_source)
 
         context.logger.info("Écriture de %s", table.full_table_name)
-        write_table(transform(turbine, farm), table, mode="overwrite")
+        context.run.output(table.full_table_name, write_table(transform(turbine, farm), table, mode="overwrite"))
