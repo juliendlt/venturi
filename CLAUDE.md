@@ -55,8 +55,11 @@ ni le réseau.
 - Les lectures et écritures passent par `core/commons/reader.py` et `writer.py`,
   avec les options typées de `core/commons/options.py`. Une table de `tables.yaml`
   s'écrit avec `write_table(df, table, mode)` (ADR 0008).
-- Un CSV bronze se lit avec son schéma déclaré dans `src/venturi/schema/bronze/`
-  (ADR 0007).
+- Un CSV ou un JSON bronze se lit avec son schéma déclaré dans
+  `src/venturi/schema/bronze/` (ADR 0007), plus la colonne `_source_file`.
+- Un pipeline `landing.<clé>` extrait une source déclarée dans `config/landing.yaml`
+  (bloc `extract`) avec `context.source_client` et la dépose avec
+  `context.landing_store` (ADR 0015).
 - Un pipeline silver lit la table bronze de même clé avec `read_table(spark, table)`
   et la transforme par une fonction `transform(bronze)` : un seul `select`, une
   ligne par colonne cible, colonnes en anglais, `cast` strict (ADR 0009).

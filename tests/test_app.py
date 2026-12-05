@@ -78,3 +78,35 @@ def test_freshness_reports_missing_sources_and_tables(store):
     freshness = service.freshness()
     assert all(source["file_count"] == 0 for source in freshness["sources"])
     assert all(table["version"] == 0 for table in freshness["tables"])
+
+
+class RowsReader:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def read(self, table, columns):
+        return [{column: row.get(column) for column in columns} for row in self.rows]
+
+
+def test_regional_energy_keeps_latest_measure_and_24h_series():
+    from datetime import timedelta
+
+    from venturi.app.datasets import department_weather, regional_energy
+
+    t0 = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+    rows = [
+        {"region_code": "44", "measured_at": t0 - timedelta(hours=h), "wind_mw": 100.0 + h}
+        for h in (30, 23, 1, 0)
+    ] + [{"region_code": "32", "measured_at": t0, "wind_mw": 50.0}]
+    energy = {region["code"]: region for region in regional_energy(RowsReader(rows), None)}
+
+    assert energy["44"]["wind_mw"] == 100.0
+    assert energy["44"]["measured_at"] == t0
+    # La mesure de 30 h n'entre pas dans la courbe des 24 dernières heures.
+    assert [point[1] for point in energy["44"]["series"]] == [123.0, 101.0, 100.0]
+
+    weather = department_weather(RowsReader([
+        {"department_code": "08", "observed_at": t0 - timedelta(hours=1), "wind_speed_100m_ms": 4.0},
+        {"department_code": "08", "observed_at": t0, "wind_speed_100m_ms": 9.0},
+    ]), None)
+    assert [(w["code"], w["wind_100m_ms"]) for w in weather] == [("08", 9.0)]

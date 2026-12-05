@@ -6,6 +6,7 @@ et arrondit les coordonnées : la page ne reçoit que ce qu'elle affiche.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -115,3 +116,70 @@ def farms(reader: TableReader, table: TableModel) -> list[dict[str, Any]]:
 def turbines(reader: TableReader, table: TableModel) -> list[dict[str, Any]]:
     # Un aérogénérateur sans coordonnées ne peut pas être placé sur la carte.
     return [row for row in read_renamed(reader, table, TURBINE_COLUMNS) if row["lon"] is not None and row["lat"] is not None]
+
+
+# --- Production éolienne régionale (RTE eco2mix croisé avec OREOL) ---------------
+
+ENERGY_COLUMNS = {
+    "code": "region_code",
+    "name": "region_name",
+    "measured_at": "measured_at",
+    "wind_mw": "wind_mw",
+    "consumption_mw": "consumption_mw",
+    "wind_coverage_pct": "wind_coverage_pct",
+    "rte_load_factor_pct": "rte_load_factor_pct",
+    "rte_implied_capacity_mw": "rte_implied_capacity_mw",
+    "oreol_capacity_mw": "oreol_operating_capacity_mw",
+    "oreol_turbine_count": "oreol_operating_turbine_count",
+    "oreol_farm_count": "oreol_farm_count",
+    "oreol_load_factor_pct": "oreol_load_factor_pct",
+    "load_factor_gap_pct": "load_factor_gap_pct",
+}
+
+# Profondeur de la courbe de production envoyée avec chaque région.
+SERIES_HOURS = 24
+
+
+def regional_energy(reader: TableReader, table: TableModel) -> list[dict[str, Any]]:
+    """Dernier quart d'heure publié de chaque région, avec sa courbe des 24 dernières heures."""
+    rows = sorted(read_renamed(reader, table, ENERGY_COLUMNS), key=lambda row: row["measured_at"])
+    by_region: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        by_region.setdefault(row["code"], []).append(row)
+
+    regions = []
+    for measures in by_region.values():
+        latest = dict(measures[-1])
+        since = latest["measured_at"] - timedelta(hours=SERIES_HOURS)
+        latest["series"] = [[row["measured_at"], row["wind_mw"]] for row in measures if row["measured_at"] > since]
+        regions.append(latest)
+    return regions
+
+
+# --- Vent par département (Open-Meteo) -------------------------------------------
+
+WEATHER_COLUMNS = {
+    "code": "department_code",
+    "region": "region_code",
+    "observed_at": "observed_at",
+    "lon": "longitude",
+    "lat": "latitude",
+    "wind_10m_ms": "wind_speed_10m_ms",
+    "wind_100m_ms": "wind_speed_100m_ms",
+    "direction_deg": "wind_direction_100m_deg",
+    "gusts_ms": "wind_gusts_10m_ms",
+    "temperature_c": "temperature_2m_c",
+    "regime": "production_regime",
+    "turbine_count": "turbine_count",
+    "capacity_mw": "operating_capacity_mw",
+}
+
+
+def department_weather(reader: TableReader, table: TableModel) -> list[dict[str, Any]]:
+    """Dernière mesure de chaque département."""
+    latest: dict[str, dict[str, Any]] = {}
+    for row in read_renamed(reader, table, WEATHER_COLUMNS):
+        current = latest.get(row["code"])
+        if current is None or row["observed_at"] > current["observed_at"]:
+            latest[row["code"]] = row
+    return list(latest.values())

@@ -37,6 +37,9 @@ class LandingsModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     oreol: dict[str, LandingModel] = {}
+    odre: dict[str, LandingModel] = {}
+    open_meteo: dict[str, LandingModel] = {}
+    geo: dict[str, LandingModel] = {}
 
     def items(self) -> list[tuple[str, str, LandingModel]]:
         """(source, clé, jeu de données) pour toutes les sources déclarées."""

@@ -9,6 +9,14 @@ bronze:
     full_table_name: venturi.bronze.wind_farm
     table_path: data/bronze/wind_farm
     version: 1
+  regional_energy:
+    full_table_name: venturi.bronze.odre_eco2mix_regional_tr
+    table_path: data/bronze/odre_eco2mix_regional_tr
+    version: 1
+  department_weather:
+    full_table_name: venturi.bronze.open_meteo_current
+    table_path: data/bronze/open_meteo_current
+    version: 1
 
 silver:
   wind_turbine:
@@ -18,6 +26,14 @@ silver:
   wind_farm:
     full_table_name: venturi.silver.wind_farm
     table_path: data/silver/wind_farm
+    version: 1
+  regional_energy:
+    full_table_name: venturi.silver.regional_energy
+    table_path: data/silver/regional_energy
+    version: 1
+  department_weather:
+    full_table_name: venturi.silver.department_weather
+    table_path: data/silver/department_weather
     version: 1
 
 gold:
@@ -36,4 +52,12 @@ gold:
   wind_turbine_region:
     full_table_name: venturi.gold.agg_wind_turbine_region
     table_path: data/gold/agg_wind_turbine_region
+    version: 1
+  regional_energy:
+    full_table_name: venturi.gold.fact_regional_energy_15min
+    table_path: data/gold/fact_regional_energy_15min
+    version: 1
+  department_weather:
+    full_table_name: venturi.gold.fact_department_weather
+    table_path: data/gold/fact_department_weather
     version: 1
