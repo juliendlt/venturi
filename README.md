@@ -68,6 +68,9 @@ sous leur nom complet (`venturi.bronze.wind_farm`, …).
 
 ## Architecture
 
+Vue détaillée, avec diagrammes de l'architecture, du lignage des données et de leur
+utilisation : [docs/architecture.md](docs/architecture.md).
+
 Ports et adaptateurs ([ADR 0013](docs/adr/0013-ports-et-adaptateurs.md)) : les
 pipelines ne connaissent que des interfaces (`src/venturi/ports/`) ; les
 implémentations (`src/venturi/adapters/`) sont choisies dans
