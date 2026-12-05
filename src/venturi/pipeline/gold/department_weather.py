@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 # Plage de fonctionnement typique d'une éolienne terrestre de 2 à 3 MW, vent à
 # hauteur de moyeu (≈ 100 m). Valeurs indicatives : chaque modèle a les siennes
 # (Senvion MM82 du cadrage : démarrage 3,5 m/s, nominal 14,5 m/s, coupure 25 m/s).
+# Repris dans la légende et la fiche vent de la carte (app/static/layers.js,
+# WIND_CLASSES) : les modifier ensemble.
 CUT_IN_SPEED_MS = 3.0
 RATED_SPEED_MS = 12.0
 CUT_OUT_SPEED_MS = 25.0

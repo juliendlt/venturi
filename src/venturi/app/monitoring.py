@@ -23,6 +23,10 @@ _RECENT_WINDOW = 1000
 ZONES = ["landing", "bronze", "silver", "gold"]
 
 
+def _count_lines(content: bytes) -> int:
+    return sum(1 for line in content.decode("utf-8-sig").splitlines() if line.strip())
+
+
 def run_to_dict(run: Run | None) -> dict[str, Any] | None:
     if run is None:
         return None
@@ -112,15 +116,37 @@ class MonitoringService:
             "logs": [asdict(entry) for entry in self.store.logs(run_id)],
         }
 
+    def _latest_data_at(self, freshness_column: str | None) -> datetime | None:
+        """Date de la donnée la plus récente, lue dans la colonne gold déclarée."""
+        if freshness_column is None:
+            return None
+        key, column = freshness_column.split(".", 1)
+        values = [row[column] for row in self.reader.read(self.tables.gold[key], [column]) if row[column] is not None]
+        if not values:
+            return None
+        latest = max(values)
+        return latest if latest.tzinfo else latest.replace(tzinfo=UTC)
+
+    def _file_rows(self, path: str) -> int | None:
+        """Lignes de données d'un fichier CSV (en-tête exclu) ou JSON Lines."""
+        if path.endswith(".csv"):
+            return max(_count_lines(self.landing_store.read(path)) - 1, 0)
+        if path.endswith(".jsonl"):
+            return _count_lines(self.landing_store.read(path))
+        return None
+
     def freshness(self) -> dict[str, Any]:
         now = datetime.now(UTC)
         sources = []
         for source, key, landing in self.landing.items():
             files = self.landing_store.list_files(landing.file_path)
             latest = files[0] if files else None
-            late = (
-                landing.freshness_minutes is not None
-                and (latest is None or now - latest.modified_at > timedelta(minutes=landing.freshness_minutes))
+            data_at = self._latest_data_at(landing.freshness_column)
+            # Une source est en retard si sa donnée la plus récente est trop ancienne :
+            # une extraction qui réussit sur une source qui ne publie plus reste « en retard ».
+            reference = data_at if landing.freshness_column else (latest.modified_at if latest else None)
+            late = landing.freshness_minutes is not None and (
+                reference is None or now - reference > timedelta(minutes=landing.freshness_minutes)
             )
             sources.append({
                 "source": source,
@@ -134,6 +160,8 @@ class MonitoringService:
                 "latest_file": latest.path.replace("\\", "/").rsplit("/", 1)[-1] if latest else None,
                 "latest_at": latest.modified_at if latest else None,
                 "latest_size_bytes": latest.size_bytes if latest else None,
+                "latest_rows": self._file_rows(latest.path) if latest else None,
+                "data_at": data_at,
                 "late": late,
             })
 

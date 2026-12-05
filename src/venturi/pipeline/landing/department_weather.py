@@ -54,7 +54,7 @@ class LandingDepartmentWeather(Pipeline):
         context.logger.info("Lecture des points à interroger dans %s", locations_table.full_table_name)
         locations = (
             read_table(context.spark, locations_table)
-            .where(F.col("latitude").isNotNull() & F.col("longitude").isNotNull())
+            .where(F.col("department_code").isNotNull() & F.col("latitude").isNotNull() & F.col("longitude").isNotNull())
             .select("department_code", "latitude", "longitude")
             .orderBy("department_code")
             .collect()

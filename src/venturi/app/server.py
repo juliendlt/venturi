@@ -102,7 +102,7 @@ class LandedFileDataset:
         if not files:
             return self._empty
         if files[0].path != self._path:
-            self._body = gzip.compress(Path(files[0].path).read_bytes())
+            self._body = gzip.compress(self.landing_store.read(files[0].path))
             self._path = files[0].path
         return self._body
 
@@ -148,7 +148,7 @@ def build_routes(refresh_seconds: int) -> tuple[dict[str, DatasetCache], Monitor
         ),
         # Source, licence et lien de chaque jeu, pour l'attribution affichée (US-05).
         "/api/sources": StaticDataset({
-            f"{source}.{key}": {"label": item.label, "license": item.license, "url": item.source_url}
+            f"{source}.{key}": {"label": item.label, "attribution": item.attribution, "license": item.license, "url": item.source_url}
             for source, key, item in landing.items()
         }),
     }

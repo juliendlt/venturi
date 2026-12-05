@@ -1,8 +1,10 @@
 # Jeux de données de la landing, par source (ADR 0013, 0015).
 #
 # file_path : dossier des fichiers bruts, sous la racine du projet.
-# label, license, source_url : affichés dans l'application (attribution, supervision).
+# label, attribution, license, source_url : affichés dans l'application (fiches,
+#   bandeau d'attribution, supervision).
 # freshness_minutes : délai au-delà duquel la source est signalée en retard.
+# freshness_column : `<clé gold>.<colonne>` datant la donnée la plus récente.
 # extract : extraction automatique par un adaptateur ; absent pour un fichier
 #           versionné dans data/raw.
 
@@ -10,12 +12,14 @@ oreol:
   wind_turbine:
     file_path: data/raw/oreol/wind_turbine/
     label: Registre OREOL – aérogénérateurs
+    attribution: Registre OREOL
     license: Licence Ouverte Etalab 2.0
     source_url: https://www.data.gouv.fr/fr/datasets/?q=OREOL
 
   wind_farm:
     file_path: data/raw/oreol/wind_farm/
     label: Registre OREOL – parcs éoliens
+    attribution: Registre OREOL
     license: Licence Ouverte Etalab 2.0
     source_url: https://www.data.gouv.fr/fr/datasets/?q=OREOL
 
@@ -23,9 +27,11 @@ odre:
   eco2mix_regional:
     file_path: data/raw/odre/eco2mix_regional/
     label: RTE eco2mix régional temps réel (ODRÉ)
+    attribution: RTE eco2mix via ODRÉ
     license: Licence Ouverte Etalab 2.0
     source_url: https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-tr/
-    freshness_minutes: 120
+    freshness_minutes: 180                # eco2mix temps réel est publié avec environ 1 h de retard
+    freshness_column: regional_energy.measured_at
     extract:
       adapter: http
       url: https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-regional-tr/exports/csv
@@ -42,9 +48,11 @@ open_meteo:
   department_weather:
     file_path: data/raw/open_meteo/department_weather/
     label: Open-Meteo – vent au centre des départements
+    attribution: Open-Meteo
     license: CC BY 4.0
     source_url: https://open-meteo.com/
-    freshness_minutes: 120
+    freshness_minutes: 180
+    freshness_column: department_weather.observed_at
     extract:
       adapter: http
       url: https://api.open-meteo.com/v1/forecast
@@ -60,5 +68,6 @@ geo:
   region_boundary:
     file_path: data/raw/geo/region_boundary/
     label: Contours des régions (france-geojson)
+    attribution: france-geojson
     license: Licence Ouverte Etalab 2.0
     source_url: https://github.com/gregoiredavid/france-geojson

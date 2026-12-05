@@ -2,10 +2,12 @@
 // et vent Open-Meteo par département (flèches). Les indicateurs viennent du gold ;
 // cette page ne fait que les mettre en forme.
 (() => {
-  // Les flèches de vent n'apparaissent qu'à partir du niveau « Départements » :
-  // au niveau national, elles masqueraient les bulles des régions.
-  const WIND_MIN_ZOOM = 7;
-  const STALE_MS = 2 * 3600 * 1000; // au-delà de 2 h, une mesure est « donnée ancienne » (US-04)
+  // Les flèches de vent n'apparaissent qu'à partir du niveau « Parcs » : le point
+  // Open-Meteo est le centre de la bulle du département, qu'elles masqueraient.
+  const WIND_MIN_ZOOM = 9;
+  // Au-delà de 3 h, une valeur est « donnée ancienne » (US-04) : eco2mix temps réel
+  // est publié avec environ 1 h de retard et les jobs tournent toutes les heures.
+  const STALE_MS = 3 * 3600 * 1000;
   // Écart entre les deux taux de charge au-delà duquel la fiche l'explique (US-03).
   const GAP_WARNING_PCT = 20;
 
@@ -20,7 +22,8 @@
   ];
   const NO_DATA_COLOR = "#c9ced4";
 
-  // Vent à 100 m (m/s) : classes alignées sur les régimes de production du gold.
+  // Vent à 100 m (m/s) : classes alignées sur les régimes de production du gold
+  // (pipeline/gold/department_weather.py : CUT_IN, RATED, CUT_OUT) ; les modifier ensemble.
   const WIND_CLASSES = [
     { max: 3, color: "#8c96a1", label: "< 3" },
     { max: 6, color: "#74b3d8", label: "3 – 6" },
@@ -87,9 +90,10 @@
     }
     const gap = e.load_factor_gap_pct;
     const gapNote = gap != null && Math.abs(gap) > GAP_WARNING_PCT
-      ? `<p class="note">Les deux taux de charge diffèrent de ${num(Math.abs(gap), "%", 0)} : RTE rapporte la production à sa propre
-         capacité raccordée (environ ${num(e.rte_implied_capacity_mw, "MW", 0)}), alors que le registre OREOL recense
-         ${num(e.oreol_capacity_mw, "MW", 0)} en exploitation. Les périmètres et dates de recensement diffèrent.</p>`
+      ? `<p class="note">Écart relatif de ${num(Math.abs(gap), "%", 0)} entre les deux taux de charge : RTE rapporte la production
+         à sa propre capacité raccordée (environ ${num(e.rte_implied_capacity_mw, "MW", 0)}), alors que le registre OREOL recense
+         ${num(e.oreol_capacity_mw, "MW", 0)} terrestres en exploitation. Les périmètres diffèrent : dates de recensement, et
+         parcs en mer probablement inclus dans la production RTE de certaines régions côtières.</p>`
       : "";
     return `<div class="block"><h3>Production éolienne · ${when(e.measured_at)}${staleTag(e.measured_at)}</h3>
       <table>
@@ -108,7 +112,6 @@
     const e = state.energy.get(feature.properties.code);
     const value = e ? e.rte_load_factor_pct : null;
     return {
-      pane: "regionsPane",
       weight: 1.2,
       color: "#ffffff",
       fillColor: value == null ? NO_DATA_COLOR : classColor(LOAD_CLASSES, value),
@@ -121,11 +124,11 @@
   function regionTooltip(feature) {
     const e = state.energy.get(feature.properties.code);
     const name = esc(feature.properties.nom);
-    if (!e) return `<b>${name}</b><br>Production éolienne : donnée non disponible`;
+    if (!e) return `<b>${name}</b><br>Production éolienne : donnée non disponible <span class="src">RTE</span>`;
     return `<b>${name}</b><br>
       Production éolienne : <b>${num(e.wind_mw, "MW", 0)}</b><br>
       Taux de charge (RTE) : <b>${num(e.rte_load_factor_pct, "%")}</b> · couverture ${num(e.wind_coverage_pct, "%")}<br>
-      <span class="muted">Quart d'heure du ${when(e.measured_at)} (heure de Paris)</span>${staleTag(e.measured_at)}`;
+      <span class="muted">Quart d'heure du ${when(e.measured_at)} (heure de Paris) · source RTE eco2mix</span>${staleTag(e.measured_at)}`;
   }
 
   function buildRegionLayer() {
@@ -157,7 +160,7 @@
         <tr><td>Température</td><td>${num(w.temperature_c, "°C")}</td></tr>
         <tr><td>Régime attendu</td><td>${esc(w.regime)}</td></tr>
         <tr><td>Parc du département</td><td>${num(w.turbine_count, "", 0)} éoliennes · ${num(w.capacity_mw, "MW", 0)} en exploitation</td></tr>
-        <tr><td>Mesure</td><td>${when(w.observed_at)}${staleTag(w.observed_at)}</td></tr>
+        <tr><td>Heure du modèle</td><td>${when(w.observed_at)}${staleTag(w.observed_at)}</td></tr>
       </table>
       <p class="muted">Modèle météo au centre des éoliennes du département, pas une mesure au mât des parcs.
         Régime indicatif : démarrage vers 3 m/s, pleine puissance vers 12 m/s, coupure à 25 m/s.<br>
@@ -177,7 +180,7 @@
       icon: L.divIcon({ className: "wind-icon", html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }),
       keyboard: false,
     })
-      .bindTooltip(`${num(w.wind_100m_ms, "m/s")} à 100 m · ${cardinal(w.direction_deg)}`)
+      .bindTooltip(`${num(w.wind_100m_ms, "m/s")} à 100 m · ${cardinal(w.direction_deg)} · Open-Meteo, ${when(w.observed_at)}`)
       .bindPopup(() => windPopup(w));
   }
 
@@ -198,7 +201,7 @@
       items.push(`<span class="swatch" style="background:${NO_DATA_COLOR}"></span>non disponible`);
       return `<div class="legend-title">Taux de charge éolien (RTE)</div><div class="scale">${items.map(i => `<span>${i}</span>`).join("")}</div>`;
     }
-    return `<div class="legend-title">Vent à 100 m (m/s), à partir du niveau Départements</div><div class="scale">${WIND_CLASSES.map(c =>
+    return `<div class="legend-title">Vent à 100 m (m/s), à partir du niveau Parcs</div><div class="scale">${WIND_CLASSES.map(c =>
       `<span><span class="swatch" style="background:${c.color}"></span>${c.label}</span>`).join("")}</div>`;
   }
 
@@ -213,13 +216,15 @@
     return `<ul class="freshness">
       ${line("Registre OREOL (mise à jour)", farmsUpdatedAt, false)}
       ${line("Production RTE (quart d'heure)", energyAt, true)}
-      ${line("Vent Open-Meteo (mesure)", weatherAt, true)}
+      ${line("Vent Open-Meteo (heure du modèle)", weatherAt, true)}
     </ul>`;
   }
 
   function attributionHtml() {
-    const items = Object.keys(state.sources).filter(k => k !== "oreol.wind_turbine").map(k =>
-      `<a href="${esc(source(k).url)}" target="_blank" rel="noopener">${esc(source(k).label.replace(/ –.*| \(.*/, ""))}</a> (${esc(source(k).license)})`);
+    // Une mention par source (les deux jeux OREOL partagent la leur), avec sa licence (US-05).
+    const seen = new Set();
+    const items = Object.values(state.sources).filter(s => !seen.has(s.attribution) && seen.add(s.attribution)).map(s =>
+      `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.attribution)}</a> (${esc(s.license)})`);
     return `&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · ${items.join(" · ")}`;
   }
 
@@ -239,8 +244,8 @@
     async load(map, onRegionClick) {
       state.map = map;
       state.onRegionClick = onRegionClick;
-      map.createPane("regionsPane").style.zIndex = 350;
-      map.createPane("windPane").style.zIndex = 620;
+      // Sous les marqueurs (600) : les bulles et les points restent cliquables.
+      map.createPane("windPane").style.zIndex = 550;
       const [sources, energy, weather, boundaries] = await Promise.allSettled([
         getJson("/api/sources"), getJson("/api/energy"), getJson("/api/weather"), getJson("/api/geo/regions"),
       ]);
@@ -259,8 +264,14 @@
         state.windWanted = visible;
         refreshWind();
       } else if (state.regionLayer) {
-        if (visible) state.regionLayer.addTo(state.map); else state.regionLayer.remove();
+        if (visible) state.regionLayer.addTo(state.map).bringToBack(); else state.regionLayer.remove();
       }
+    },
+
+    // Les régions partagent le canvas des parcs et éoliennes : elles restent dessous,
+    // pour que les points au-dessus gardent leurs clics.
+    sendRegionsBack() {
+      if (state.regionLayer && state.map && state.map.hasLayer(state.regionLayer)) state.regionLayer.bringToBack();
     },
   };
 })();

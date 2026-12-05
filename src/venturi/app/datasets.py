@@ -6,7 +6,7 @@ et arrondit les coordonnées : la page ne reçoit que ce qu'elle affiche.
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -26,6 +26,11 @@ def read_renamed(reader: TableReader, table: TableModel, columns: dict[str, str]
             value = row[column]
             if served in _COORDINATES and value is not None:
                 value = round(value, 5)
+            # Un timestamp Delta est en UTC ; s'il arrive sans fuseau (selon l'encodage
+            # Parquet de Spark), on le rend explicite pour que la page ne le lise pas en
+            # heure locale.
+            if isinstance(value, datetime) and value.tzinfo is None:
+                value = value.replace(tzinfo=UTC)
             item[served] = value
         renamed.append(item)
     return renamed

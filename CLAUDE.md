@@ -5,9 +5,10 @@ et de leurs causes racines. Le besoin fonctionnel est décrit dans
 `docs/projet_VENTURI_cadrage.md`.
 
 Le projet est une carte interactive multi-sources avec un onglet Supervision, qui
-tourne seule sur une VM (pas de Databricks pour l'instant). Le backlog produit est
-dans `docs/backlog.md`, tenu par l'agent `po`. Les données SCADA, ERA5 et prix du
-cadrage restent à intégrer.
+tourne seule sur une VM (pas de Databricks pour l'instant). Sources intégrées :
+registre OREOL, RTE eco2mix régional (ODRÉ), Open-Meteo, contours des régions. Le
+backlog produit est dans `docs/backlog.md`, tenu par l'agent `po` (recettes dans
+`docs/recette/`). Les données SCADA, ERA5 et prix du cadrage restent à intégrer.
 
 ## Agents et skills
 
@@ -36,7 +37,7 @@ uv run pytest                                  # tests (sans Spark)
 `uv sync` installe le package `venturi` en mode éditable, avec les commandes
 `venturi` (`main.py`), `venturi-scheduler` (`scheduler.py`) et `venturi-map`
 (`app/server.py`). Spark 4 demande Java 17 ou 21. Les tests n'utilisent ni Spark
-ni le réseau.
+ni le réseau ; ceux des transformations Spark sont ignorés sans Java 17.
 
 ## Pipelines
 
@@ -68,7 +69,8 @@ ni le réseau.
 - Les agrégats gold par département et par région lisent `gold.wind_turbine`
   (ADR 0012).
 - L'ordre de lancement est celui des jobs de `config/jobs.yaml` (ADR 0014) : un
-  job par source, landing → bronze → silver → gold.
+  job par source, landing → bronze → silver → gold. Les jobs `eco2mix` et
+  `weather` lisent le gold du job `oreol` : le lancer en premier.
 - La session Spark est créée uniquement dans `src/venturi/core/spark.py`.
 
 ## Structure

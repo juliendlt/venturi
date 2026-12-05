@@ -287,6 +287,9 @@ const labelLayer = L.layerGroup().addTo(map);
 let regions = [];
 let departments = [];
 let farms = [];
+let oreolUpdatedAt = null;
+const oreolSource = () => `<p class="muted">Source : registre OREOL, mis à jour le ${
+  oreolUpdatedAt ? new Date(oreolUpdatedAt).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" }) : "–"}</p>`;
 let turbines = [];
 const farmById = new Map();
 const turbinesByFarm = new Map();
@@ -313,7 +316,7 @@ function regionPopup(region) {
     <div class="block"><h3>Parc installé <span class="src">OREOL</span></h3>
     <table>
       <tr><td>Départements</td><td>${int(region.department_count)}</td></tr>${groupRows(region)}
-    </table></div>
+    </table>${oreolSource()}</div>
     ${window.layers.energyBlock(region.code)}
     <button type="button" data-drill>Voir les départements</button>
   </div>`;
@@ -334,7 +337,7 @@ function departmentPopup(department) {
     <h2>${esc(departmentName(department.code))}</h2>
     <table>
       <tr><td>Région</td><td>${esc(regionName(department.region))}</td></tr>${groupRows(department)}
-    </table>
+    </table>${oreolSource()}
     <button type="button" data-drill>Voir les parcs</button>
   </div>`;
 }
@@ -350,7 +353,7 @@ function farmPopup(farm) {
       <tr><td>Constructeur</td><td>${esc(farm.manufacturer)}</td></tr>
       <tr><td>Mise en service</td><td>${esc(farm.commissioning_date)}</td></tr>
       <tr><td>Département</td><td>${esc(departmentName(farm.department))}</td></tr>
-    </table>
+    </table>${oreolSource()}
     <button type="button" data-drill>Voir les éoliennes</button>
   </div>`;
 }
@@ -367,7 +370,7 @@ function turbinePopup(turbine) {
       <tr><td>Hauteur en bout de pale</td><td>${num(turbine.tip_height_m, "m")}</td></tr>
       <tr><td>Hauteur du moyeu</td><td>${num(turbine.hub_height_m, "m")}</td></tr>
       <tr><td>Diamètre du rotor</td><td>${num(turbine.rotor_diameter_m, "m")}</td></tr>
-    </table>
+    </table>${oreolSource()}
   </div>`;
 }
 
@@ -520,6 +523,7 @@ function draw() {
   document.getElementById("hint").textContent =
     HINTS[level.key] + (grouped ? " Le filtre par état s'applique à partir du niveau « Parcs »." : "");
   updateViewStats();
+  window.layers.sendRegionsBack();
 }
 
 // --- Panneau ----------------------------------------------------------------
@@ -631,9 +635,17 @@ async function start() {
   buildSearch();
   map.on("moveend", draw);
   map.on("popupclose", () => setTimeout(draw, 0));
+  oreolUpdatedAt = farms.reduce((max, f) => (f.updated_at && (!max || f.updated_at > max) ? f.updated_at : max), null);
   draw();
   document.getElementById("status").remove();
-  await startLayers();
+  try {
+    await startLayers();
+  } catch (error) {
+    // Les couches temps réel sont un plus : leur échec laisse la carte OREOL utilisable.
+    console.error(error);
+    document.getElementById("legend-energy").innerHTML =
+      `<p class="muted">Couches temps réel indisponibles : ${esc(error.message)}</p>`;
+  }
 }
 
 // Couches temps réel : chargées après la carte OREOL, qui reste utilisable si elles échouent.
@@ -648,8 +660,7 @@ async function startLayers() {
     window.layers.setVisible(kind, box.checked);
     box.addEventListener("change", () => window.layers.setVisible(kind, box.checked));
   }
-  const farmsUpdatedAt = farms.reduce((max, f) => (f.updated_at && (!max || f.updated_at > max) ? f.updated_at : max), null);
-  document.getElementById("freshness").innerHTML = window.layers.freshnessHtml(farmsUpdatedAt);
+  document.getElementById("freshness").innerHTML = window.layers.freshnessHtml(oreolUpdatedAt);
   const attribution = window.layers.attributionHtml();
   map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
   map.attributionControl.addAttribution(attribution);

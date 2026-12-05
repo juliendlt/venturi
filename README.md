@@ -11,7 +11,7 @@ Les données suivent une architecture en médaillon :
 | `landing` | Fichiers bruts extraits des API, horodatés | `data/raw/<source>/` |
 | `bronze` | Copie fidèle des sources, toutes colonnes en chaîne | OREOL (parcs, aérogénérateurs), `odre_eco2mix_regional_tr`, `open_meteo_current` |
 | `silver` | Données typées et nettoyées, par entité métier | `wind_farm`, `wind_turbine`, `regional_energy`, `department_weather` |
-| `gold` | Tables d'analyse (dimensions, faits, agrégats) | `dim_wind_farm`, `dim_wind_turbine`, `agg_wind_turbine_department`, `agg_wind_turbine_region`, `fact_regional_energy_15min`, `fact_department_weather` |
+| `gold` | Tables d'analyse (dimensions, faits, agrégats) | `dim_wind_farm`, `dim_wind_turbine`, `agg_wind_turbine_department`, `agg_wind_turbine_region`, `fact_regional_energy_15min`, `fact_department_weather_15min` |
 
 ## Sources
 

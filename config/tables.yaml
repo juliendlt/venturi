@@ -58,6 +58,6 @@ gold:
     table_path: data/gold/fact_regional_energy_15min
     version: 1
   department_weather:
-    full_table_name: venturi.gold.fact_department_weather
-    table_path: data/gold/fact_department_weather
+    full_table_name: venturi.gold.fact_department_weather_15min
+    table_path: data/gold/fact_department_weather_15min
     version: 1

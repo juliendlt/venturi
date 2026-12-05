@@ -41,7 +41,7 @@ cible suivante.
     exploitation OREOL : deux taux de charge (celui de RTE, et production RTE /
     puissance OREOL) et leur écart relatif, qui mesure la différence de périmètre
     entre les sources ;
-  - `fact_department_weather` ajoute au vent la puissance en exploitation du
+  - `fact_department_weather_15min` ajoute au vent la puissance en exploitation du
     département et un régime de production attendu (seuils typiques de démarrage,
     de puissance nominale et de coupure, RG-01 du cadrage).
 - **Jobs** : un job par source, toutes les heures (`eco2mix`, `weather`), en plus du
@@ -58,6 +58,13 @@ cible suivante.
 - Le vent Open-Meteo est un modèle au centre du département, pas une mesure au mât :
   l'application le dit.
 - La Corse n'est pas couverte par eco2mix régional : elle apparaît sans donnée.
+- La production éolienne régionale de RTE inclut probablement les parcs en mer
+  (Pays de la Loire, Bretagne, Normandie), absents du registre terrestre OREOL :
+  l'écart entre les deux taux de charge y est en partie structurel, et la fiche
+  région le dit.
+- La fraîcheur d'une source se juge sur sa donnée la plus récente
+  (`freshness_column` de `landing.yaml`), pas sur la date d'extraction : une source
+  qui ne publie plus est signalée en retard même si l'extraction réussit.
 
 ## Alternatives écartées
 

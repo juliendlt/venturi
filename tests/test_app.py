@@ -21,7 +21,8 @@ class FakeReader:
 
     def read(self, table, columns):
         self.reads += 1
-        return [{column: 1 for column in columns}]
+        # Colonnes datées (`*_at`) : une vieille date, pour tester la fraîcheur.
+        return [{column: datetime(2026, 1, 1) if column.endswith("_at") else 1 for column in columns}]
 
 
 class FakeLanding:
@@ -77,6 +78,10 @@ def test_freshness_reports_missing_sources_and_tables(store):
     service = MonitoringService(store, FakeReader(), FakeLanding(), load_tables(), load_landing(), load_jobs)
     freshness = service.freshness()
     assert all(source["file_count"] == 0 for source in freshness["sources"])
+    # La fraîcheur se juge sur la donnée : une donnée de janvier est en retard.
+    eco2mix = next(source for source in freshness["sources"] if source["key"] == "eco2mix_regional")
+    assert eco2mix["data_at"] == datetime(2026, 1, 1, tzinfo=UTC)
+    assert eco2mix["late"] is True
     assert all(table["version"] == 0 for table in freshness["tables"])
 
 
