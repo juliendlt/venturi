@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VENTURI – Carte des parcs éoliens</title>
+<title>VENTURI – Carte des parcs éoliens et supervision</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="/static/supervision.css">
 <style>
   :root {
     --panel: #ffffff;
@@ -13,10 +14,28 @@
     --line: #dde3ea;
     --accent: #0b6e8a;
     --accent-dark: #084f63;
+    --bad: #b42318;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body { font: 14px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; color: var(--ink); }
+  /* Barre d'onglets : Carte | Supervision */
+  #topbar {
+    position: absolute; top: 0; left: 0; right: 0; height: 48px; z-index: 1500;
+    display: flex; align-items: center; gap: 18px; padding: 0 16px;
+    background: #12303d; color: #fff;
+  }
+  #topbar .brand { font-weight: 700; letter-spacing: .06em; }
+  #topbar .brand small { font-weight: 400; letter-spacing: 0; opacity: .75; margin-left: 8px; }
+  #tabs { display: flex; gap: 4px; height: 100%; }
+  #tabs button {
+    height: 100%; padding: 0 14px; font: inherit; font-weight: 600; cursor: pointer;
+    color: #b9cbd4; background: none; border: 0; border-bottom: 3px solid transparent;
+  }
+  #tabs button[aria-selected="true"] { color: #fff; border-bottom-color: #4fc3e0; }
+  #tabs button:focus-visible { outline: 2px solid #4fc3e0; outline-offset: -2px; }
+  .view { position: absolute; top: 48px; left: 0; right: 0; bottom: 0; }
+  .view[hidden] { display: none; }
   #map { position: absolute; inset: 0; background: #e8edf1; }
 
   #panel {
@@ -99,6 +118,15 @@
 </style>
 </head>
 <body>
+<header id="topbar">
+  <div class="brand">VENTURI<small>éolien terrestre en France</small></div>
+  <nav id="tabs" role="tablist" aria-label="Vues">
+    <button type="button" role="tab" id="tab-map" aria-controls="view-map" aria-selected="true">Carte</button>
+    <button type="button" role="tab" id="tab-supervision" aria-controls="view-supervision" aria-selected="false" tabindex="-1">Supervision</button>
+  </nav>
+</header>
+
+<section id="view-map" class="view" role="tabpanel" aria-labelledby="tab-map">
 <div id="map"></div>
 
 <aside id="panel">
@@ -124,8 +152,21 @@
 </aside>
 
 <div id="status">Chargement des données…</div>
+</section>
+
+<section id="view-supervision" class="view" role="tabpanel" aria-labelledby="tab-supervision" hidden>
+  <div class="sup">
+    <div id="supervision-content"><div class="empty">Chargement de la supervision…</div></div>
+  </div>
+</section>
+
+<aside id="drawer" hidden aria-labelledby="drawer-title">
+  <header><h3 id="drawer-title"></h3><button type="button" class="small" id="drawer-close">Fermer</button></header>
+  <div class="body" id="drawer-body"></div>
+</aside>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="/static/supervision.js"></script>
 <script>
 // Niveaux de la vue groupée, du plus large au plus fin. Chaque niveau s'affiche
 // entre minZoom et maxZoom ; `zoom` est celui visé par le fil d'Ariane.
@@ -483,6 +524,30 @@ function buildSearch() {
   });
 }
 
+// --- Onglets ------------------------------------------------------------------
+
+function selectTab(name) {
+  for (const tab of document.querySelectorAll("#tabs [role=tab]")) {
+    const selected = tab.id === `tab-${name}`;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+  }
+  if (name === "supervision") window.supervision.show();
+  else { window.supervision.hide(); map.invalidateSize(); }
+  history.replaceState(null, "", name === "map" ? location.pathname : `#${name}`);
+}
+
+document.getElementById("tab-map").addEventListener("click", () => selectTab("map"));
+document.getElementById("tab-supervision").addEventListener("click", () => selectTab("supervision"));
+document.getElementById("tabs").addEventListener("keydown", event => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  const next = document.querySelector('#tabs [aria-selected="false"]');
+  next.focus();
+  selectTab(next.id.replace("tab-", ""));
+});
+if (location.hash === "#supervision") selectTab("supervision");
+
 async function fetchJson(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url} : HTTP ${response.status}`);
@@ -496,6 +561,11 @@ async function start() {
     fetchJson("/api/farms"),
     fetchJson("/api/turbines"),
   ]);
+  if (!farms.length) {
+    document.getElementById("status").innerHTML =
+      "Aucune donnée OREOL. Lancer le job : <code>uv run venturi --job oreol</code>, puis recharger la page.";
+    return;
+  }
 
   // Les plus gros sont dessinés en premier, pour ne pas masquer les petits.
   regions.sort((a, b) => b.capacity_mw - a.capacity_mw);

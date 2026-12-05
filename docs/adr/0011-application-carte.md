@@ -1,6 +1,6 @@
 # 0011 – Application de carte : serveur standard et page Leaflet
 
-- **Statut** : Proposée
+- **Statut** : Proposée ; la lecture des tables par Spark au démarrage est remplacée par [0013](0013-ports-et-adaptateurs.md)
 - **Date** : 2026-11-21
 
 ## Contexte

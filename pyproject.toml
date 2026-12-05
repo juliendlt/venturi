@@ -4,7 +4,9 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "delta-spark>=4.4.1",
+    "deltalake>=1.7.0",
     "ipykernel>=7.4.0",
+    "pyarrow>=26.0.1",
     "pydantic>=2.14.3",
     "pyspark>=4.2.0",
     "pyyaml>=6.0.3",
@@ -13,6 +15,7 @@ dependencies = [
 [project.scripts]
 venturi = "venturi.main:main"
 venturi-map = "venturi.app.server:main"
+venturi-scheduler = "venturi.scheduler:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -20,3 +23,8 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/venturi"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

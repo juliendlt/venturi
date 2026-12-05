@@ -56,4 +56,4 @@ class SilverWindFarm(Pipeline):
         df = transform(read_table(context.spark, source))
 
         context.logger.info("Écriture de %s", table.full_table_name)
-        write_table(df, table, mode="overwrite")
+        context.run.output(table.full_table_name, write_table(df, table, mode="overwrite"))

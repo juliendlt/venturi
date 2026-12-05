@@ -15,8 +15,10 @@ décidé, ses conséquences et les alternatives écartées.
 | [0008](0008-ecriture-des-tables-par-une-fonction.md) | Adapter l'écriture au service par une simple fonction | Acceptée | 2026-11-16 |
 | [0009](0009-transformations-silver.md) | Règles des transformations silver | Proposée | 2026-11-18 |
 | [0010](0010-dimensions-gold.md) | Dimensions gold des parcs et des aérogénérateurs | Proposée | 2026-11-21 |
-| [0011](0011-application-carte.md) | Application de carte : serveur standard et page Leaflet | Proposée | 2026-11-21 |
+| [0011](0011-application-carte.md) | Application de carte : serveur standard et page Leaflet | Proposée, lecture des tables remplacée par 0013 | 2026-11-21 |
 | [0012](0012-agregats-gold-par-territoire.md) | Agrégats gold par région et par département | Proposée | 2026-11-21 |
+| [0013](0013-ports-et-adaptateurs.md) | Ports et adaptateurs pour les systèmes externes | Proposée | 2026-12-05 |
+| [0014](0014-jobs-et-supervision.md) | Jobs déclarés en config et supervision des runs | Proposée | 2026-12-05 |
 
 ## Ajouter une décision
 

@@ -8,7 +8,7 @@ from ..spark import on_databricks
 from .options import CsvWriteOptions, DeltaWriteOptions, Options
 
 if TYPE_CHECKING:
-    from pyspark.sql import DataFrame, DataFrameWriter
+    from pyspark.sql import DataFrame, DataFrameWriter, SparkSession
 
     from ..model.table_model import TableModel
 
@@ -74,8 +74,11 @@ class CsvWriter(Writer):
 
 
 
-def write_table(df: DataFrame, table: TableModel, mode: WriteMode = "append") -> None:
+def write_table(df: DataFrame, table: TableModel, mode: WriteMode = "append") -> int | None:
     """Écrit `df` dans une table de `tables.yaml`, en créant son schéma au besoin.
+
+    Retourne le nombre de lignes écrites, lu dans l'historique Delta de l'opération
+    (sans recalculer le DataFrame), pour la supervision.
 
     Sur Databricks, la table est managée par Unity Catalog sous `full_table_name`.
     En local, Spark ne connaît pas le catalogue : la table est `<schéma>.<table>`,
@@ -88,3 +91,13 @@ def write_table(df: DataFrame, table: TableModel, mode: WriteMode = "append") ->
 
     df.sparkSession.sql(f"CREATE SCHEMA IF NOT EXISTS {name.rsplit('.', 1)[0]}")
     DeltaWriter(name, mode, table_path=path).write(df)
+    return _written_rows(df.sparkSession, name, path)
+
+
+def _written_rows(spark: SparkSession, name: str, path: str | None) -> int | None:
+    from delta.tables import DeltaTable
+
+    delta = DeltaTable.forPath(spark, path) if path is not None else DeltaTable.forName(spark, name)
+    metrics = delta.history(1).select("operationMetrics").first()[0] or {}
+    rows = metrics.get("numOutputRows")
+    return int(rows) if rows is not None else None

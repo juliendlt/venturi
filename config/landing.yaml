@@ -1,8 +1,20 @@
-# Liste des paths des fichiers VENTURI, par source
+# Jeux de données de la landing, par source (ADR 0013, 0015).
+#
+# file_path : dossier des fichiers bruts, sous la racine du projet.
+# label, license, source_url : affichés dans l'application (attribution, supervision).
+# freshness_minutes : délai au-delà duquel la source est signalée en retard.
+# extract : extraction automatique par un adaptateur ; absent pour un fichier
+#           versionné dans data/raw.
 
 oreol:
   wind_turbine:
-    file_path: "data/raw/oreol/wind_turbine/"
+    file_path: data/raw/oreol/wind_turbine/
+    label: Registre OREOL – aérogénérateurs
+    license: Licence Ouverte Etalab 2.0
+    source_url: https://www.data.gouv.fr/fr/datasets/?q=OREOL
 
   wind_farm:
-    file_path: "data/raw/oreol/wind_farm/"
+    file_path: data/raw/oreol/wind_farm/
+    label: Registre OREOL – parcs éoliens
+    license: Licence Ouverte Etalab 2.0
+    source_url: https://www.data.gouv.fr/fr/datasets/?q=OREOL

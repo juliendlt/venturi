@@ -1,0 +1,30 @@
+# Services techniques de la plateforme et adaptateurs choisis (ADR 0013).
+#
+# Passer à un autre environnement (Databricks, base de supervision partagée…)
+# revient à changer d'adaptateur ici, sans toucher aux pipelines.
+
+monitoring:
+  adapter: sqlite                      # historique des runs et des logs
+  path: data/monitoring/venturi.db
+  retention_days: 30
+
+http:                                  # extraction des sources externes
+  timeout_seconds: 30
+  retries: 3
+  backoff_seconds: 5
+  user_agent: venturi-data-prep (projet open data)
+
+storage:
+  landing: local                       # fichiers bruts sous data/raw
+  table_reader: deltalake              # lecture des tables par l'application
+
+server:
+  # Pas d'authentification : rester sur 127.0.0.1, et exposer la VM par un proxy
+  # (nginx, Caddy) qui porte HTTPS et l'authentification.
+  host: 127.0.0.1
+  port: 8050
+  refresh_seconds: 30
+
+scheduler:
+  poll_seconds: 30
+  job_timeout_minutes: 60              # un job bloqué (réseau, Spark) est arrêté
