@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from .bootstrap import build_run_store
 from .config import PROJECT_ROOT, load_jobs, load_platform
 from .core.model.job_model import JobsModel
+from .core.model.platform_model import PlatformModel
 from .ports.monitoring import RunStore
 
 logger = logging.getLogger("venturi.scheduler")
@@ -41,11 +42,38 @@ def due_jobs(jobs: JobsModel, store: RunStore, now: datetime, attempts: dict[str
     return due
 
 
-def launch(job: str) -> int:
+# Derniers runs de chaque pipeline toujours conservés par la purge (US-07).
+KEEP_RUNS_PER_PIPELINE = 10
+
+
+def launch(job: str, store: RunStore, timeout_minutes: int) -> int:
+    """Lance le job dans un sous-processus et attend sa fin, dans la limite du délai."""
     logger.info("Lancement du job %s", job)
-    completed = subprocess.run([sys.executable, "-m", "venturi.main", "--job", job], cwd=PROJECT_ROOT)
-    logger.info("Job %s terminé (code %d)", job, completed.returncode)
-    return completed.returncode
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-m", "venturi.main", "--job", job], cwd=PROJECT_ROOT, timeout=timeout_minutes * 60
+        )
+        code = completed.returncode
+        reason = f"Interrompu : le processus du job s'est arrêté (code {code}) avant la fin du run"
+    except subprocess.TimeoutExpired:
+        code = -1
+        reason = f"Interrompu : job arrêté après {timeout_minutes} min (délai dépassé)"
+    # Le processus est terminé : un run encore « en cours » ne finira jamais.
+    stale = store.fail_running(datetime.now(UTC), reason, job=job)
+    logger.log(logging.INFO if code == 0 and not stale else logging.ERROR, "Job %s terminé (code %d)", job, code)
+    return code
+
+
+def tick(store: RunStore, platform: PlatformModel, attempts: dict[str, datetime]) -> None:
+    """Un tour du planificateur : lance les jobs dus, puis purge l'historique."""
+    # La config est relue à chaque tour : un job ajouté est pris en compte sans redémarrage.
+    jobs = load_jobs()
+    for job in due_jobs(jobs, store, datetime.now(UTC), attempts):
+        attempts[job] = datetime.now(UTC)
+        launch(job, store, platform.scheduler.job_timeout_minutes)
+    purged = store.purge(datetime.now(UTC) - timedelta(days=platform.monitoring.retention_days), KEEP_RUNS_PER_PIPELINE)
+    if purged:
+        logger.info("%d run(s) de plus de %d jours supprimé(s)", purged, platform.monitoring.retention_days)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -56,27 +84,20 @@ def main(argv: list[str] | None = None) -> None:
 
     platform = load_platform()
     store = build_run_store(platform, PROJECT_ROOT)
-    # Un run resté « en cours » vient d'un processus interrompu (arrêt de la VM).
+    # Au démarrage du service, aucun job planifié ne tourne : un run resté « en cours »
+    # vient d'un processus interrompu (arrêt de la VM). Ne pas lancer de job à la main
+    # pendant le redémarrage du planificateur.
     stale = store.fail_running(datetime.now(UTC), "Interrompu : processus arrêté avant la fin du run")
     if stale:
         logger.warning("%d run(s) interrompu(s) passé(s) en échec", stale)
 
     attempts: dict[str, datetime] = {}
     while True:
-        # La config est relue à chaque tour : un job ajouté est pris en compte sans redémarrage.
         try:
-            jobs = load_jobs()
+            tick(store, platform, attempts)
         except Exception:
-            # Une config en cours d'édition ne doit pas arrêter le service.
-            logger.exception("config/jobs.yaml invalide : nouvel essai au prochain tour")
-            time.sleep(platform.scheduler.poll_seconds)
-            continue
-        for job in due_jobs(jobs, store, datetime.now(UTC), attempts):
-            attempts[job] = datetime.now(UTC)
-            launch(job)
-        purged = store.purge(datetime.now(UTC) - timedelta(days=platform.monitoring.retention_days))
-        if purged:
-            logger.info("%d run(s) de plus de %d jours supprimé(s)", purged, platform.monitoring.retention_days)
+            # Config en cours d'édition, base verrouillée… : le service continue.
+            logger.exception("Tour du planificateur en échec : nouvel essai au prochain tour")
         if args.once:
             return
         time.sleep(platform.scheduler.poll_seconds)

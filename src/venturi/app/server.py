@@ -65,15 +65,22 @@ class DatasetCache:
         self._body = b""
 
     def get(self) -> bytes:
+        """Corps gzip à servir. Si le recalcul échoue, sert le précédent ; sans précédent, lève."""
         with self._lock:
             if time.monotonic() - self._checked_at >= self.refresh_seconds:
-                self._checked_at = time.monotonic()
-                versions = tuple(getattr(self.reader.info(table), "version", None) for table in self.tables)
-                if versions != self._versions:
-                    started = time.monotonic()
-                    self._body = gzip.compress(to_json(self.build()))
-                    self._versions = versions
-                    logger.info("Jeu de données recalculé (versions %s) en %.2f s", versions, time.monotonic() - started)
+                try:
+                    versions = tuple(getattr(self.reader.info(table), "version", None) for table in self.tables)
+                    if versions != self._versions:
+                        started = time.monotonic()
+                        self._body = gzip.compress(to_json(self.build()))
+                        self._versions = versions
+                        logger.info("Jeu de données recalculé (versions %s) en %.2f s", versions, time.monotonic() - started)
+                    # Mis à jour seulement après un succès : un échec est retenté à la requête suivante.
+                    self._checked_at = time.monotonic()
+                except Exception:
+                    if not self._body:
+                        raise
+                    logger.exception("Recalcul en échec : les données précédentes restent servies")
             return self._body
 
 
@@ -120,7 +127,11 @@ def build_handler(routes: dict[str, DatasetCache], monitoring: MonitoringService
                 elif path == "/api/monitoring/overview":
                     self._json(monitoring.overview())
                 elif path == "/api/monitoring/runs":
-                    limit = min(int(query.get("limit", ["50"])[0]), 500)
+                    try:
+                        limit = max(1, min(int(query.get("limit", ["50"])[0]), 500))
+                    except ValueError:
+                        self.send_error(HTTPStatus.BAD_REQUEST, "limit doit être un entier")
+                        return
                     self._json(monitoring.runs(limit, query.get("pipeline", [None])[0]))
                 elif path.startswith("/api/monitoring/runs/"):
                     detail = monitoring.run_detail(path.removeprefix("/api/monitoring/runs/"))
@@ -145,10 +156,12 @@ def build_handler(routes: dict[str, DatasetCache], monitoring: MonitoringService
             self._send(gzip.compress(to_json(payload)), "application/json; charset=utf-8", compressed=True)
 
         def _send(self, body: bytes, content_type: str, compressed: bool) -> None:
+            # Les corps sont gardés compressés ; un client sans gzip (sonde, curl) les reçoit décompressés.
+            if compressed and "gzip" not in self.headers.get("Accept-Encoding", ""):
+                body, compressed = gzip.decompress(body), False
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", content_type)
             if compressed:
-                # Tous les navigateurs acceptent gzip : le contenu est servi compressé.
                 self.send_header("Content-Encoding", "gzip")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-cache")

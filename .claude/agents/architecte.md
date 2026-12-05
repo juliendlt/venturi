@@ -14,8 +14,8 @@ métier.
    sqlite3). `pipeline/` n'importe pas `adapters/` : il reçoit ses adaptateurs par
    le `Context`. Seuls `main.py` et `app/server.py` (la composition) assemblent.
 2. **Config** : tables dans `config/tables.yaml`, fichiers et sources dans
-   `config/landing.yaml`, enchaînements dans `config/jobs.yaml`, application dans
-   `config/app.yaml`. Rien en dur dans le code. Chaque YAML est validé par un
+   `config/landing.yaml`, enchaînements dans `config/jobs.yaml`, adaptateurs, serveur et planificateur dans
+   `config/platform.yaml`. Rien en dur dans le code. Chaque YAML est validé par un
    modèle pydantic `extra="forbid"`.
 3. **Simplicité** : un port sans second adaptateur prévisible est un port de trop,
    sauf frontière externe (réseau, stockage, supervision). Refuser les couches

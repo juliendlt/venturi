@@ -20,40 +20,94 @@ Les données suivent une architecture en médaillon :
 ## Démarrage
 
 ```bash
-uv sync                          # installe l'environnement et la commande venturi
-uv run venturi --list            # pipelines disponibles
-uv run venturi bronze.wind_farm  # lance un pipeline
+uv sync                          # installe l'environnement et les commandes
+uv run venturi --list            # pipelines et jobs disponibles
+uv run venturi --job oreol       # lance un job : tous ses pipelines, dans l'ordre
+uv run venturi --all             # lance tous les jobs de config/jobs.yaml
+uv run venturi-map               # carte et supervision : http://127.0.0.1:8050/
+uv run pytest                    # tests (sans Spark ni réseau)
 ```
 
-Pour alimenter toutes les tables puis ouvrir la carte des parcs :
+Un **job** (`config/jobs.yaml`) enchaîne les pipelines d'une source dans une seule
+session Spark. Si un pipeline échoue, les suivants du job sont marqués « non
+lancés » ; les autres jobs continuent. Un pipeline seul se lance aussi par son nom
+(`uv run venturi bronze.wind_farm`).
 
-```bash
-uv run venturi bronze.wind_farm && uv run venturi bronze.wind_turbine
-uv run venturi silver.wind_farm && uv run venturi silver.wind_turbine
-uv run venturi gold.wind_farm   && uv run venturi gold.wind_turbine
-uv run venturi gold.wind_turbine_department && uv run venturi gold.wind_turbine_region
-uv run venturi-map               # http://127.0.0.1:8050/
-```
+L'application a deux onglets :
 
-La carte est une vue groupée : une bulle par région, puis par département, puis un
-point par parc, puis les aérogénérateurs, selon le zoom. Chaque niveau affiche ses
-chiffres clés (parcs, aérogénérateurs, puissance) et un clic descend au suivant.
+- **Carte** : une bulle par région, puis par département, puis un point par parc,
+  puis les aérogénérateurs, selon le zoom. Chaque niveau affiche ses chiffres clés
+  et un clic descend au suivant.
+- **Supervision** : runs des dernières 24 heures, erreurs, dernier état de chaque
+  pipeline, historique et logs d'un run, fraîcheur des sources et des tables.
+
+L'application lit les tables Delta sans Spark (`deltalake`) et les relit dès que
+leur version change : pas besoin de la redémarrer après un job.
 
 En local, Spark tourne sur le poste avec Delta et les tables sont écrites sous
 `data/<zone>/`. Sur un runtime Databricks, elles sont écrites dans Unity Catalog
 sous leur nom complet (`venturi.bronze.wind_farm`, …).
 
+## Architecture
+
+Ports et adaptateurs ([ADR 0013](docs/adr/0013-ports-et-adaptateurs.md)) : les
+pipelines ne connaissent que des interfaces (`src/venturi/ports/`) ; les
+implémentations (`src/venturi/adapters/`) sont choisies dans
+`config/platform.yaml`.
+
+| Port | Rôle | Adaptateur sur la VM |
+|---|---|---|
+| `SourceClient` | Extraire une source externe | HTTP (urllib, nouvelles tentatives) |
+| `LandingStore` | Déposer les fichiers bruts | Disque local, `data/raw/` |
+| `RunStore` | Supervision : runs, lignes, logs | SQLite, `data/monitoring/venturi.db` |
+| `TableReader` | Lecture des tables par l'application | `deltalake` (delta-rs) |
+
+Toute la configuration est dans `config/` : tables (`tables.yaml`), fichiers et
+sources (`landing.yaml`), jobs et fréquences (`jobs.yaml`), adaptateurs, serveur et
+planificateur (`platform.yaml`).
+
+## Déployer sur une VM
+
+Sur une VM Linux (Debian, Ubuntu) avec Java 21 et [uv](https://docs.astral.sh/uv/) :
+
+```bash
+sudo useradd --system --create-home --home-dir /opt/venturi venturi
+sudo -u venturi git clone https://github.com/juliendlt/venturi.git /opt/venturi
+cd /opt/venturi && sudo -u venturi uv sync --frozen
+sudo cp deploy/venturi-scheduler.service deploy/venturi-map.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now venturi-scheduler venturi-map
+journalctl -u venturi-scheduler -f      # suivre le planificateur
+```
+
+- `venturi-scheduler` lance chaque job de `config/jobs.yaml` à sa fréquence
+  (`every_minutes`), l'un après l'autre. Il relit la config à chaque tour : un job
+  ajouté est pris en compte sans redémarrage. Après un redémarrage de la VM, il
+  reprend à partir des dates de la supervision.
+- `venturi-map` écoute sur `127.0.0.1:8050`. Pour l'ouvrir sur Internet, placer un
+  proxy (nginx, Caddy) qui porte HTTPS et l'authentification : l'application n'en a
+  pas.
+- Adapter `User`, `WorkingDirectory` et `JAVA_HOME` dans les fichiers de
+  `deploy/` si besoin.
+
 ## Organisation
 
 ```
 config/tables.yaml     tables du projet, par zone
-config/landing.yaml    fichiers bruts, par source
+config/landing.yaml    fichiers bruts et extraction des sources, par source
+config/jobs.yaml       jobs : enchaînements de pipelines et fréquence
+config/platform.yaml   adaptateurs, supervision, serveur, planificateur
+deploy/                services systemd pour la VM
 data/raw/              fichiers bruts (versionnés)
 docs/adr/              décisions d'architecture
 src/venturi/
   main.py              point d'entrée de la commande venturi
-  app/                 carte interactive (commande venturi-map)
-  core/                session Spark, contexte, readers et writers, modèles
+  scheduler.py         planificateur (commande venturi-scheduler)
+  bootstrap.py         assemblage des adaptateurs choisis par la config
+  ports/               interfaces vers les systèmes externes
+  adapters/            implémentations : HTTP, landing locale, SQLite, deltalake
+  app/                 carte et supervision (commande venturi-map)
+  core/                session Spark, contexte, lanceur, readers et writers, modèles
   schema/              schémas Spark déclarés, par zone
   pipeline/            pipelines, par zone, et leur registre
 ```
@@ -66,7 +120,11 @@ src/venturi/
    schéma dans `src/venturi/schema/`.
 3. Écrire une classe héritant de `Pipeline` dans `src/venturi/pipeline/<zone>/`,
    qui écrit avec `write_table`.
-4. L'ajouter au registre `src/venturi/pipeline/registry.py`.
+4. L'ajouter au registre `src/venturi/pipeline/registry.py`, puis à un job de
+   `config/jobs.yaml`.
+
+Les skills Claude Code `nouvelle-source` et `nouveau-pipeline` (`.claude/skills/`)
+détaillent ces étapes.
 
 ## Contribuer
 

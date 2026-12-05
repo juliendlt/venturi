@@ -8,13 +8,18 @@ from datetime import UTC, datetime
 
 from ..ports.monitoring import LogEntry, RunOutput, RunStore
 
+# Hors de la hiérarchie `venturi` : ses messages ne repartent pas vers la supervision.
+_fallback = logging.getLogger("monitoring.fallback")
+
 # Valeurs à masquer dans les logs avant de les stocker (US-07) : jetons, clés, mots
-# de passe passés en paramètre d'URL ou en « clé=valeur ».
-_SECRET = re.compile(r"(?i)\b(token|api[_-]?key|apikey|password|passwd|secret|authorization)(\s*[=:]\s*)([^\s&,;\"']+)")
+# de passe, en paramètre d'URL, en « clé=valeur » ou en JSON (`"api_key": "…"`).
+# Le préfixe `[\w-]*` couvre `access_token`, `client_secret`…
+_AUTHORIZATION = re.compile(r"""(?i)(authorization["']?\s*[:=]\s*["']?)(?:(?:bearer|basic|token)\s+)?[^\s"',;&]+""")
+_SECRET = re.compile(r"""(?i)([\w-]*(?:token|api[_-]?key|password|passwd|secret)["']?\s*[=:]\s*["']?)[^\s&,;"']+""")
 
 
 def redact(message: str) -> str:
-    return _SECRET.sub(r"\1\2***", message)
+    return _SECRET.sub(r"\1***", _AUTHORIZATION.sub(r"\1***", message))
 
 
 class RunRecorder:
@@ -27,7 +32,11 @@ class RunRecorder:
 
     def output(self, target: str, rows: int | None) -> None:
         """Déclare une table ou un fichier écrit, avec son nombre de lignes."""
-        self.store.add_output(self.run_id, RunOutput(target, rows, datetime.now(UTC)))
+        try:
+            self.store.add_output(self.run_id, RunOutput(target, rows, datetime.now(UTC)))
+        except Exception:
+            # La supervision ne doit jamais faire échouer un pipeline dont l'écriture a réussi.
+            _fallback.exception("Supervision : sortie %s non enregistrée", target)
         if rows is not None:
             self.rows_written = (self.rows_written or 0) + rows
 

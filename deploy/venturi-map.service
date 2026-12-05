@@ -1,0 +1,16 @@
+# Application VENTURI : carte et supervision, sur 127.0.0.1:8050 (config/platform.yaml).
+# L'exposer par un proxy (nginx, Caddy) qui porte HTTPS et l'authentification.
+[Unit]
+Description=VENTURI - carte interactive et supervision
+After=network-online.target
+
+[Service]
+Type=simple
+User=venturi
+WorkingDirectory=/opt/venturi
+ExecStart=/usr/local/bin/uv run --frozen venturi-map --no-browser
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

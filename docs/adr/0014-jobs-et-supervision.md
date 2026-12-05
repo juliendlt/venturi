@@ -18,17 +18,24 @@ US-07).
 - **Exécution** : `venturi --job <job>` lance un job dans un seul processus et une
   seule session Spark ; `venturi --all` lance tous les jobs. Après un échec, les
   pipelines suivants du job sont enregistrés « non lancés » ; le code de sortie
-  vaut 1.
+  vaut 1. Un job est une chaîne linéaire : tous les pipelines qui suivent l'échec
+  sont sautés, même ceux qui n'en dépendent pas (dans le job `oreol`, un échec de
+  `bronze.wind_farm` saute aussi `bronze.wind_turbine`). Des branches
+  indépendantes se déclarent en jobs séparés.
 - **Planificateur** : `venturi-scheduler`, un service unique, relit `jobs.yaml` à
   chaque tour et lance les jobs dus dans un sous-processus, l'un après l'autre. La
   date du dernier lancement est lue dans la supervision : il reprend après un
-  redémarrage, et passe en échec les runs restés « en cours ».
+  redémarrage, et passe en échec les runs restés « en cours ». Un job qui dépasse
+  `job_timeout_minutes` est arrêté ; quand le processus d'un job se termine, ses
+  runs encore « en cours » passent en échec.
 - **Supervision** : chaque run de pipeline est enregistré par le lanceur
   (`core/runner.py`) dans le `RunStore` : statut, début, fin, job, machine, lignes
   écrites (`context.run.output`), message d'erreur résumé. Les logs des loggers
   `venturi.*` sont recopiés par un handler, secrets masqués.
 - **Rétention** : les runs de plus de `retention_days` (30 jours) sont purgés par le
-  planificateur.
+  planificateur, sauf les 10 derniers de chaque pipeline.
+- **Déploiement** : deux services systemd (`deploy/`), le planificateur et
+  l'application, redémarrés automatiquement.
 
 ## Conséquences
 
@@ -38,6 +45,8 @@ US-07).
   l'ordre des zones, et que chaque pipeline appartient à un job.
 - La supervision ne fait jamais échouer un pipeline : une erreur d'écriture des
   logs est ignorée.
+- Rien n'empêche de lancer à la main un job pendant que le planificateur lance le
+  même : à éviter, deux JVM écriraient les mêmes tables.
 - Les logs de Spark (JVM) ne sont pas dans la supervision, seulement ceux du code
   Python ; la trace Java complète reste dans le journal du service.
 

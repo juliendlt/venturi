@@ -80,3 +80,21 @@ def test_failed_run_logs_contain_traceback(store):
 def test_redact():
     assert redact("https://api?apikey=XYZ&x=1") == "https://api?apikey=***&x=1"
     assert redact("password: hunter2") == "password: ***"
+    assert redact("access_token=abc&x=1") == "access_token=***&x=1"
+    assert redact("client_secret=zz") == "client_secret=***"
+    assert redact("Authorization: Bearer eyJabc.def") == "Authorization: ***"
+    assert redact('{"api_key": "k1"}') == '{"api_key": "***"}'
+    assert redact("Lecture de 4024 lignes") == "Lecture de 4024 lignes"
+
+
+class BrokenStore:
+    """Supervision indisponible (base verrouillée, disque plein)."""
+
+    def __getattr__(self, name):
+        def fail(*args, **kwargs):
+            raise OSError("database is locked")
+        return fail
+
+
+def test_monitoring_failure_never_fails_the_pipeline():
+    assert run_job(_runtime(BrokenStore()), "test", [Writes]) is True

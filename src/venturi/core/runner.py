@@ -45,6 +45,18 @@ def _new_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
+# Hors de la hiérarchie `venturi` : ses messages ne repartent pas vers la supervision.
+_fallback = logging.getLogger("monitoring.fallback")
+
+
+def _record(action, *args) -> None:
+    """Appelle le `RunStore` sans jamais faire échouer le pipeline (ADR 0014)."""
+    try:
+        action(*args)
+    except Exception:
+        _fallback.exception("Supervision indisponible : %s non enregistré", action.__name__)
+
+
 def _summary(error: Exception) -> str:
     """Message lisible : celui de l'exception, sans la trace Java de Spark."""
     first_line = (str(error).strip().splitlines() or [""])[0]
@@ -55,7 +67,7 @@ def run_pipeline(runtime: Runtime, pipeline: type[Pipeline], job: str | None = N
     """Exécute un pipeline et trace son run. Ne lève pas : retourne False en cas d'échec."""
     run_id = _new_id()
     store = runtime.run_store
-    store.start(Run(
+    _record(store.start, Run(
         run_id=run_id, pipeline=pipeline.name, status=RunStatus.RUNNING, started_at=datetime.now(UTC),
         job=job, job_run_id=job_run_id, host=socket.gethostname(),
     ))
@@ -79,18 +91,20 @@ def run_pipeline(runtime: Runtime, pipeline: type[Pipeline], job: str | None = N
         source_client=runtime.source_client,
         landing_store=runtime.landing_store,
     )
+    status, error_summary = RunStatus.FAILED, "Interrompu avant la fin du run"
     try:
         logger.info("Début du pipeline %s", pipeline.name)
         pipeline().run(context)
         logger.info("Fin du pipeline %s", pipeline.name)
-        store.finish(run_id, RunStatus.SUCCESS, datetime.now(UTC), recorder.rows_written, None)
-        return True
+        status, error_summary = RunStatus.SUCCESS, None
     except Exception as error:
         logger.exception("Échec du pipeline %s", pipeline.name)
-        store.finish(run_id, RunStatus.FAILED, datetime.now(UTC), recorder.rows_written, _summary(error))
-        return False
+        error_summary = _summary(error)
     finally:
+        # Dans le finally : même un arrêt clavier ferme le run au lieu de le laisser « en cours ».
         root.removeHandler(handler)
+        _record(store.finish, run_id, status, datetime.now(UTC), recorder.rows_written, error_summary)
+    return status == RunStatus.SUCCESS
 
 
 def run_job(runtime: Runtime, job: str, pipelines: list[type[Pipeline]]) -> bool:
@@ -100,7 +114,7 @@ def run_job(runtime: Runtime, job: str, pipelines: list[type[Pipeline]]) -> bool
     for pipeline in pipelines:
         if failed is not None:
             now = datetime.now(UTC)
-            runtime.run_store.start(Run(
+            _record(runtime.run_store.start, Run(
                 run_id=_new_id(), pipeline=pipeline.name, status=RunStatus.SKIPPED, started_at=now, ended_at=now,
                 job=job, job_run_id=job_run_id, error=f"Non lancé : {failed} en échec", host=socket.gethostname(),
             ))

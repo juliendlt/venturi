@@ -42,6 +42,22 @@ def test_dataset_is_rebuilt_only_when_version_changes():
     assert reader.reads == 2
 
 
+def test_failed_rebuild_keeps_previous_body():
+    reader = FakeReader()
+    calls = {"n": 0}
+
+    def build():
+        calls["n"] += 1
+        if calls["n"] > 1:
+            raise RuntimeError("table illisible")
+        return [1]
+
+    cache = DatasetCache(reader, [load_tables().gold["wind_farm"]], build, refresh_seconds=0)
+    first = cache.get()
+    reader.version = 1
+    assert cache.get() == first
+
+
 def test_overview_lists_every_pipeline_with_never_run_status(store):
     store.start(Run("r1", "bronze.wind_farm", RunStatus.FAILED, datetime.now(UTC), job="oreol", error="boom"))
     service = MonitoringService(store, FakeReader(), FakeLanding(), load_tables(), load_landing(), load_jobs)

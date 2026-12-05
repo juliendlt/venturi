@@ -126,14 +126,28 @@ class SqliteRunStore:
             (run_id, _iso(entry.logged_at), entry.level, entry.logger, entry.message),
         )
 
-    def fail_running(self, ended_at: datetime, error: str) -> int:
-        return self._execute(
-            "UPDATE run SET status = ?, ended_at = ?, error = ? WHERE status = ?",
-            (RunStatus.FAILED.value, _iso(ended_at), error, RunStatus.RUNNING.value),
-        )
+    def fail_running(self, ended_at: datetime, error: str, job: str | None = None) -> int:
+        sql = "UPDATE run SET status = ?, ended_at = ?, error = ? WHERE status = ?"
+        params: tuple = (RunStatus.FAILED.value, _iso(ended_at), error, RunStatus.RUNNING.value)
+        if job is not None:
+            sql += " AND job = ?"
+            params += (job,)
+        return self._execute(sql, params)
 
-    def purge(self, before: datetime) -> int:
-        return self._execute("DELETE FROM run WHERE started_at < ?", (_iso(before),))
+    def purge(self, before: datetime, keep_per_pipeline: int) -> int:
+        return self._execute(
+            """
+            DELETE FROM run
+            WHERE started_at < ?
+              AND run_id NOT IN (
+                  SELECT run_id FROM (
+                      SELECT run_id, ROW_NUMBER() OVER (PARTITION BY pipeline ORDER BY started_at DESC) AS rank
+                      FROM run
+                  ) WHERE rank <= ?
+              )
+            """,
+            (_iso(before), keep_per_pipeline),
+        )
 
     # --- Lecture ------------------------------------------------------------
 

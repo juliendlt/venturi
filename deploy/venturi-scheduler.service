@@ -1,0 +1,19 @@
+# Planificateur VENTURI : lance les jobs de config/jobs.yaml à leur fréquence.
+# Installation : voir la section « Déployer sur une VM » du README.
+[Unit]
+Description=VENTURI - planificateur des jobs de données
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=venturi
+WorkingDirectory=/opt/venturi
+# Java 17 ou 21 pour Spark 4.
+Environment=JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+ExecStart=/usr/local/bin/uv run --frozen venturi-scheduler
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

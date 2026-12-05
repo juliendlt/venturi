@@ -64,12 +64,13 @@ class RunStore(Protocol):
 
     def add_log(self, run_id: str, entry: LogEntry) -> None: ...
 
-    def fail_running(self, ended_at: datetime, error: str) -> int:
-        """Passe en échec les runs restés « en cours » (processus interrompu)."""
+    def fail_running(self, ended_at: datetime, error: str, job: str | None = None) -> int:
+        """Passe en échec les runs restés « en cours » (processus interrompu), d'un job ou de tous."""
         ...
 
-    def purge(self, before: datetime) -> int:
-        """Supprime les runs commencés avant `before`, avec leurs logs."""
+    def purge(self, before: datetime, keep_per_pipeline: int) -> int:
+        """Supprime les runs commencés avant `before`, avec leurs logs, en gardant
+        toujours les `keep_per_pipeline` derniers runs de chaque pipeline."""
         ...
 
     # --- Lecture, par l'onglet Supervision et le planificateur -------------

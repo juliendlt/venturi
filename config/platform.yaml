@@ -19,9 +19,12 @@ storage:
   table_reader: deltalake              # lecture des tables par l'application
 
 server:
-  host: 127.0.0.1                      # 0.0.0.0 sur la VM, derrière un proxy
+  # Pas d'authentification : rester sur 127.0.0.1, et exposer la VM par un proxy
+  # (nginx, Caddy) qui porte HTTPS et l'authentification.
+  host: 127.0.0.1
   port: 8050
   refresh_seconds: 30
 
 scheduler:
   poll_seconds: 30
+  job_timeout_minutes: 60              # un job bloqué (réseau, Spark) est arrêté

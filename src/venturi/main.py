@@ -60,6 +60,9 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     logging.basicConfig(level=args.log_level, format="%(asctime)s %(levelname)s %(name)s - %(message)s")
+    # Le niveau choisi s'applique à la console ; la supervision garde toujours les logs INFO.
+    for handler in logging.getLogger().handlers:
+        handler.setLevel(args.log_level)
     jobs = load_jobs()
     if args.pipeline:
         selected = [(None, [args.pipeline])]
@@ -67,6 +70,11 @@ def main(argv: list[str] | None = None) -> None:
         selected = [(args.job, jobs[args.job].pipelines)]
     else:
         selected = [(name, job.pipelines) for name, job in jobs.items()]
+
+    unknown = sorted({name for _, names in selected for name in names if name not in PIPELINES})
+    if unknown:
+        logger.error("config/jobs.yaml cite des pipelines inconnus du registre : %s", ", ".join(unknown))
+        sys.exit(2)
 
     runtime = build_runtime(f"venturi-{args.job or args.pipeline or 'all'}")
     succeeded = True

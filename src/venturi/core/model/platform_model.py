@@ -43,6 +43,8 @@ class SchedulerModel(BaseModel):
 
     # Délai entre deux vérifications des jobs à lancer.
     poll_seconds: int = 30
+    # Au-delà, le job est arrêté et ses runs en cours passent en échec.
+    job_timeout_minutes: int = 60
 
 
 class PlatformModel(BaseModel):

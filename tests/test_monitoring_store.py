@@ -46,8 +46,19 @@ def test_fail_running_and_purge(store):
     store.add_log("old", LogEntry(T0, "INFO", "x", "ancien"))
     store.start(_run("stuck", "bronze.wind_farm", T0))
 
-    assert store.fail_running(T0, "Interrompu") == 1
+    store.start(_run("other", "bronze.regional_energy", T0, job="eco2mix"))
+
+    assert store.fail_running(T0, "Interrompu", job="oreol") == 0
+    assert store.fail_running(T0, "Interrompu") == 2
     assert store.run("stuck").status == RunStatus.FAILED
-    assert store.purge(T0 - timedelta(days=30)) == 1
+    assert store.purge(T0 - timedelta(days=30), keep_per_pipeline=1) == 1
     assert store.run("old") is None
     assert store.logs("old") == []
+
+
+def test_purge_keeps_last_runs_of_each_pipeline(store):
+    # US-07 : les derniers runs d'un pipeline restent consultables, même anciens.
+    for day in range(5):
+        store.start(_run(f"r{day}", "bronze.wind_farm", T0 - timedelta(days=100 + day), RunStatus.SUCCESS))
+    assert store.purge(T0 - timedelta(days=30), keep_per_pipeline=3) == 2
+    assert [run.run_id for run in store.recent_runs(10)] == ["r0", "r1", "r2"]
