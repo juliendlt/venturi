@@ -43,6 +43,8 @@ production du cadrage.
 | US-14 | Intégrer la réanalyse ERA5 comme vent de référence | Ingénieur performance | Could (plus tard) | À faire | BF-01, BF-09, RG-05 |
 | US-15 | Valoriser les pertes au prix spot ENTSO-E | Asset manager | Could (plus tard) | À faire | BF-02, BF-06, RG-04 |
 
+| US-16 | Navigation par niveaux au clic : régions → départements → parcs → éoliennes | Recruteur, asset manager, ingénieur performance | Must | Livrée | – (prolonge US-01, US-02, US-03, US-09) |
+
 US-13 à US-15 sont la cible du cadrage ; elles sont repoussées parce qu'elles exigent
 une inscription (ERA5, ENTSO-E) ou un volume lourd (SCADA), pas parce qu'elles valent
 moins.
@@ -153,6 +155,42 @@ indisponible, afin que la démonstration ne casse pas à cause d'un tiers.
 - [ ] La carte continue d'afficher les dernières données valides, avec leur date réelle et la mention « donnée ancienne ».
 - [ ] Une réponse vide ou incomplète d'une source ne remplace pas les données précédentes ; le run le signale en avertissement.
 - [ ] La Supervision affiche un résumé des erreurs des dernières 24 heures.
+
+### US-16 Navigation par niveaux au clic
+
+En tant que visiteur de la carte (recruteur, asset manager, ingénieur performance), je
+veux descendre d'un niveau à chaque clic (région, département, parc, éolienne) avec un
+zoom automatique, afin de comprendre la carte sans mode d'emploi et de situer la
+puissance installée, la production et le vent à l'échelle voulue.
+
+Niveau 1, régions
+- [ ] Les régions sont dessinées par leur contour, sans artefact (pas de trait parasite, de trou ni de région tronquée, y compris Corse et régions à îles) ; le défaut de contour actuel est corrigé et vérifié sur les 13 régions métropolitaines.
+- [ ] Au centre de chaque région, 3 infos : puissance installée (MW, OREOL), nombre d'éoliennes (OREOL), taux de charge éolien actuel (%, RTE `tch_eolien`). Sans donnée RTE (Corse) : « n.d. », jamais 0.
+- [ ] La région reste colorée selon le taux de charge RTE (choroplèthe US-02), avec sa légende, horodatage et source.
+
+Niveau 2, départements
+- [ ] Un clic sur une région zoome sur son emprise et affiche les contours de ses seuls départements (contours france-geojson, Licence Ouverte Etalab, attribution ajoutée).
+- [ ] Au centre de chaque département, 3 infos : puissance installée (MW), nombre d'éoliennes, vent à 100 m (m/s, Open-Meteo, heure de la mesure). Pas de taux de charge : RTE ne le publie pas par département.
+- [ ] Le vent (US-09) n'apparaît qu'à ce niveau : couleur des départements selon le vent à 100 m, flèche orientée dans l'étiquette ; le détail (10 m, rafales, température, régime) est dans le panneau au niveau département.
+
+Niveau 3 et 4, parcs puis éoliennes
+- [ ] Un clic sur un département zoome sur ses parcs : un marqueur par parc, avec nom, puissance (MW) et nombre d'éoliennes au clic.
+- [ ] Un clic sur un parc zoome sur ses éoliennes : un marqueur par aérogénérateur, avec constructeur, modèle et puissance unitaire (MW) quand OREOL les renseigne.
+
+Retour et repères
+- [ ] Un fil d'Ariane cliquable (France › région › département › parc) est visible en permanence ; chaque segment ramène à ce niveau avec le zoom correspondant.
+- [ ] Un bouton « Retour » remonte d'un niveau ; un clic sur le fond de carte hors région fait de même.
+- [ ] Le zoom manuel (molette, boutons +/−) reste libre et le niveau affiché suit le zoom (dézoomer sous le seuil remonte d'un niveau et met le fil d'Ariane à jour).
+- [ ] Le niveau affiché ne mélange jamais deux niveaux de bulles.
+
+Couches existantes
+- [ ] La fiche région (US-03) n'ouvre plus au clic : elle est affichée directement dans le panneau au niveau région ; contenu inchangé.
+- [ ] Les puissances affichées comme « en exploitation » ne comptent que les parcs en exploitation (`operating_capacity_mw`) ; un total tous états est libellé « recensé ».
+- [ ] Le vent n'est visible qu'au niveau départements ; la choroplèthe RTE qu'au niveau régions ; plus d'interrupteur de couches à manipuler pour la navigation.
+- [ ] Chaque niveau affiche la source et la date de fraîcheur de ses chiffres (US-04) et l'attribution reste visible (US-05).
+- [ ] Les chiffres du centre proviennent de gold.agg_wind_turbine_region et agg_wind_turbine_department (pas de recalcul côté navigateur) ; la somme des départements d'une région égale le total région.
+
+Recette du 2026-12-05 : seconde recette sans non-conformité, 4 points à vérifier en navigateur, voir `docs/recette/US-16.md`.
 
 ## Décision PO
 

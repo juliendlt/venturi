@@ -32,7 +32,7 @@ données propres (médaillon, traçabilité, supervision).
   sur la carte et la supervision), puis la robustesse, puis le confort.
 - **Faire la recette** : lire le code livré, les tables déclarées dans
   `config/tables.yaml`, les jobs de `config/jobs.yaml`, la page
-  `src/venturi/app/static/index.html`, puis vérifier chaque critère
+  `src/venturi/app/static/` (`index.html`, `map.js`, `realtime.js`), puis vérifier chaque critère
   d'acceptation. Rendre un verdict par critère : ✅ conforme, ❌ non conforme (avec
   ce qui manque), ⚠️ non vérifiable sans lancer l'application (donner la commande
   et ce qu'il faut regarder).

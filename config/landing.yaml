@@ -71,3 +71,10 @@ geo:
     attribution: france-geojson
     license: Licence Ouverte Etalab 2.0
     source_url: https://github.com/gregoiredavid/france-geojson
+
+  department_boundary:
+    file_path: data/raw/geo/department_boundary/
+    label: Contours des départements (france-geojson)
+    attribution: france-geojson
+    license: Licence Ouverte Etalab 2.0
+    source_url: https://github.com/gregoiredavid/france-geojson
