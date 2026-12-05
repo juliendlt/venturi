@@ -29,14 +29,14 @@ production du cadrage.
 |---|---|---|---|---|---|
 | US-01 | Carte des parcs et aérogénérateurs OREOL (bulles région → département → parcs → aérogénérateurs) | Recruteur, asset manager | Must | Livrée | – |
 | US-02 | Couche production éolienne par région (choroplèthe RTE eco2mix) | Ingénieur performance | Must | Livrée | BF-07 (préfigure) |
-| US-03 | Fiche région croisant puissance installée OREOL et production RTE | Asset manager | Must | À faire | BF-07 (préfigure) |
-| US-04 | Source et date de fraîcheur affichées pour chaque donnée | Recruteur, ingénieur performance | Must | À faire | §11 Traçabilité |
-| US-05 | Attribution des licences des sources | Recruteur | Must | À faire | – |
+| US-03 | Fiche région croisant puissance installée OREOL et production RTE | Asset manager | Must | Livrée | BF-07 (préfigure) |
+| US-04 | Source et date de fraîcheur affichées pour chaque donnée | Recruteur, ingénieur performance | Must | Livrée | §11 Traçabilité |
+| US-05 | Attribution des licences des sources | Recruteur | Must | Livrée | – |
 | US-06 | Onglet Supervision : état des derniers runs par pipeline | Exploitant | Must | Livrée | §11 Traçabilité |
 | US-07 | Logs consultables d'un run | Exploitant | Must | Livrée | – |
 | US-08 | Exécution planifiée sur VM : un job enchaîne tous les pipelines | Exploitant, recruteur | Must | Livrée | §1 Type de traitement |
 | US-09 | Couche vent par département (Open-Meteo) | Ingénieur performance | Should | Livrée | RG-05 (préfigure) |
-| US-10 | Fraîcheur de chaque source dans la Supervision | Exploitant | Should | À faire | BF-08 (préfigure) |
+| US-10 | Fraîcheur de chaque source dans la Supervision | Exploitant | Should | Livrée | BF-08 (préfigure) |
 | US-11 | Erreurs visibles et données précédentes conservées en cas d'échec | Exploitant, recruteur | Should | Livrée | BF-08 (préfigure) |
 | US-12 | Courbe des dernières 24 h de production d'une région | Ingénieur performance | Could | Livrée | BF-07 |
 | US-13 | Intégrer le SCADA La Haute Borne et calculer la production attendue | Ingénieur performance | Could (plus tard) | À faire | BF-01, BF-02, BF-03, BF-08 |
