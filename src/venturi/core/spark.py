@@ -3,8 +3,12 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
+from venturi.config import PROJECT_ROOT
+
 if TYPE_CHECKING:
     from pyspark.sql import SparkSession
+
+LOG4J2_CONFIG = PROJECT_ROOT / "config" / "log4j2-spark.properties"
 
 
 def on_databricks() -> bool:
@@ -23,10 +27,8 @@ def build_spark(app_name: str) -> SparkSession:
     builder = (
         SparkSession.builder.appName(app_name)
         .master("local[*]")
-        # En local, le driver et les exécuteurs se parlent sur la boucle locale : sans
-        # cela, Spark annonce l'adresse du nom de machine (VPN, carte réseau
-        # d'entreprise) et l'enregistrement du BlockManager échoue (NullPointerException
-        # sur idWithoutTopologyInfo, puis attente infinie).
+        # En local, le driver écoute sur la boucle locale plutôt que sur l'adresse du nom
+        # de machine, qui peut être celle d'un VPN ou d'une carte réseau d'entreprise.
         .config("spark.driver.host", "127.0.0.1")
         .config("spark.driver.bindAddress", "127.0.0.1")
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
@@ -40,12 +42,10 @@ def build_spark(app_name: str) -> SparkSession:
         # journalise une NullPointerException sans conséquence. Un intervalle plus long
         # laisse le temps au démarrage. Il reste inférieur à spark.network.timeout (120 s).
         .config("spark.executor.heartbeatInterval", "30s")
+        # Niveaux de journaux de la JVM, appliqués dès son démarrage.
+        .config("spark.driver.extraJavaOptions", f"-Dlog4j2.configurationFile={LOG4J2_CONFIG.as_uri()}")
     )
-    spark = configure_spark_with_delta_pip(builder).getOrCreate()
-    # Les journaux du projet passent par le logger venturi ; ceux de Spark se limitent
-    # aux erreurs.
-    spark.sparkContext.setLogLevel("ERROR")
-    return spark
+    return configure_spark_with_delta_pip(builder).getOrCreate()
 
 
 class SparkProvider:
