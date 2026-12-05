@@ -23,6 +23,12 @@ def build_spark(app_name: str) -> SparkSession:
     builder = (
         SparkSession.builder.appName(app_name)
         .master("local[*]")
+        # En local, le driver et les exécuteurs se parlent sur la boucle locale : sans
+        # cela, Spark annonce l'adresse du nom de machine (VPN, carte réseau
+        # d'entreprise) et l'enregistrement du BlockManager échoue (NullPointerException
+        # sur idWithoutTopologyInfo, puis attente infinie).
+        .config("spark.driver.host", "127.0.0.1")
+        .config("spark.driver.bindAddress", "127.0.0.1")
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
         # Les petites tables du projet n'ont pas besoin de 200 partitions de shuffle.
