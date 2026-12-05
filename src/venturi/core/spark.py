@@ -34,8 +34,18 @@ def build_spark(app_name: str) -> SparkSession:
         # Les petites tables du projet n'ont pas besoin de 200 partitions de shuffle.
         .config("spark.sql.shuffle.partitions", "8")
         .config("spark.ui.showConsoleProgress", "false")
+        # En mode local, le premier battement de l'exécuteur part 10 à 20 s après le
+        # démarrage du planificateur. Si le BlockManager n'est pas encore initialisé
+        # (démarrage lent sous Windows), il se réenregistre sans identifiant et le driver
+        # journalise une NullPointerException sans conséquence. Un intervalle plus long
+        # laisse le temps au démarrage. Il reste inférieur à spark.network.timeout (120 s).
+        .config("spark.executor.heartbeatInterval", "30s")
     )
-    return configure_spark_with_delta_pip(builder).getOrCreate()
+    spark = configure_spark_with_delta_pip(builder).getOrCreate()
+    # Les journaux du projet passent par le logger venturi ; ceux de Spark se limitent
+    # aux erreurs.
+    spark.sparkContext.setLogLevel("ERROR")
+    return spark
 
 
 class SparkProvider:
