@@ -24,7 +24,7 @@ flowchart LR
         OREOL["Registre OREOL<br/>parcs et aérogénérateurs<br/><i>fichiers versionnés</i>"]
         RTE["RTE eco2mix régional<br/>temps réel (ODRÉ)<br/><i>API CSV</i>"]
         OM["Open-Meteo<br/>vent courant<br/><i>API JSON</i>"]
-        GEO["france-geojson<br/>contours des régions<br/><i>fichier versionné</i>"]
+        GEO["france-geojson<br/>contours des régions<br/>et des départements<br/><i>fichiers versionnés</i>"]
     end
 
     subgraph VM["VM"]
@@ -133,7 +133,7 @@ flowchart LR
         R2["oreol/wind_turbine<br/>CSV versionné"]:::raw
         R3["odre/eco2mix_regional<br/>CSV horodaté, 3 j"]:::raw
         R4["open_meteo/department_weather<br/>JSONL horodaté, 3 j"]:::raw
-        R5["geo/region_boundary<br/>GeoJSON versionné"]:::raw
+        R5["geo/region_boundary<br/>geo/department_boundary<br/>GeoJSON versionnés"]:::raw
     end
 
     subgraph BRONZE["Bronze : texte brut + _source_file"]
@@ -241,40 +241,57 @@ landing ne démarre pas de JVM. Elle est ensuite partagée par tout le job.
 
 ### Carte
 
+La carte se parcourt au clic, par niveaux ([US-16](backlog.md)) : chaque clic
+descend d'un niveau et cadre la zone choisie ; le fil d'Ariane, « Retour », Échap,
+un clic hors de la zone ou un dézoom remontent. Chaque zone porte au centre ses
+trois chiffres clés.
+
 ```mermaid
-flowchart LR
-    classDef gold fill:#fff3c4,stroke:#c9a227,color:#3d3000
+flowchart TB
     classDef api fill:#e3f2fd,stroke:#1e88e5,color:#0d2a45
     classDef ui fill:#e8f5e9,stroke:#43a047,color:#1b3a1d
 
-    G4["agg_wind_turbine_region"]:::gold --> A1["/api/regions"]:::api
-    G3["agg_wind_turbine_department"]:::gold --> A2["/api/departments"]:::api
-    G1["dim_wind_farm"]:::gold --> A3["/api/farms"]:::api
-    G2["dim_wind_turbine"]:::gold --> A4["/api/turbines"]:::api
-    G5["fact_regional_energy_15min"]:::gold --> A5["/api/energy"]:::api
-    G6["fact_department_weather_15min"]:::gold --> A6["/api/weather"]:::api
-    GEO["regions.geojson"] --> A7["/api/geo/regions"]:::api
-    CFG["landing.yaml"] --> A8["/api/sources"]:::api
+    N1["<b>France</b><br/>13 régions, couleur : taux de charge RTE<br/>étiquette : MW et éoliennes en exploitation, taux de charge"]:::ui
+    N2["<b>Région</b><br/>ses départements, couleur : vent à 100 m<br/>étiquette : MW, éoliennes, vent et direction<br/>panneau : production RTE, courbe 24 h"]:::ui
+    N3["<b>Département</b><br/>ses parcs, taille : puissance, couleur : état<br/>panneau : vent, régime attendu, liste des parcs"]:::ui
+    N4["<b>Parc</b><br/>ses éoliennes<br/>fiche : constructeur, modèle, puissance, hauteurs"]:::ui
 
-    A1 --> U1["Repères régionaux<br/>(zoom ≤ 6)"]:::ui
-    A2 --> U2["Repères départementaux<br/>(zoom 7–8)"]:::ui
-    A3 --> U3["Parcs<br/>(zoom 9–10)"]:::ui
-    A4 --> U4["Éoliennes<br/>(zoom ≥ 11)"]:::ui
-    A7 --> U5["Choroplèthe des régions<br/>taux de charge RTE"]:::ui
-    A5 --> U5
-    A5 --> U6["Fiche région<br/>OREOL vs RTE, courbe 24 h"]:::ui
-    A1 --> U6
-    A6 --> U7["Flèches de vent<br/>(zoom ≥ 9)"]:::ui
-    A8 --> U8["Attributions, licences,<br/>badge donnée ancienne"]:::ui
+    N1 -- "clic sur une région" --> N2
+    N2 -- "clic sur un département" --> N3
+    N3 -- "clic sur un parc" --> N4
+    N4 -. "Retour, Échap, dézoom" .-> N3
+    N3 -. "Retour, Échap, dézoom" .-> N2
+    N2 -. "Retour, Échap, dézoom" .-> N1
+
+    R["/api/regions<br/>/api/energy<br/>/api/geo/regions"]:::api --> N1
+    D["/api/departments<br/>/api/weather<br/>/api/geo/departments"]:::api --> N2
+    F["/api/farms"]:::api --> N3
+    T["/api/turbines"]:::api --> N4
 ```
+
+| Route | Table ou fichier | Niveau |
+|---|---|---|
+| `/api/regions` | `gold.agg_wind_turbine_region` | France (étiquettes, panneau) |
+| `/api/energy` | `gold.fact_regional_energy_15min` | France (couleur), région (fiche RTE, courbe 24 h) |
+| `/api/geo/regions` | `data/raw/geo/region_boundary/regions.geojson` | France, contours |
+| `/api/departments` | `gold.agg_wind_turbine_department` | Région (étiquettes, panneau) |
+| `/api/weather` | `gold.fact_department_weather_15min` | Région (couleur, étiquette), département (vent) |
+| `/api/geo/departments` | `data/raw/geo/department_boundary/departements.geojson` | Région et département, contours |
+| `/api/farms` | `gold.dim_wind_farm` | Département, parc |
+| `/api/turbines` | `gold.dim_wind_turbine` | Parc |
+| `/api/sources` | `config/landing.yaml` | Tous : attribution, licences |
+
+Les chiffres des étiquettes portent sur le parc **en exploitation**
+(`operating_capacity_mw`, `operating_turbine_count`) ; le total tous états est
+rappelé dans le panneau.
 
 | Question métier | Donnée | Affichage |
 |---|---|---|
-| Où est installé l'éolien, et quelle puissance ? | `dim_wind_turbine`, `dim_wind_farm`, agrégats par territoire | Repères par région, puis par département, parcs et éoliennes selon le zoom |
-| Combien l'éolien produit-il maintenant, par région ? | `fact_regional_energy_15min.wind_mw`, `rte_load_factor_pct` | Couleur de chaque région, fiche région |
-| Le parc OREOL déclaré correspond-il à ce que voit RTE ? | `oreol_operating_capacity_mw`, `rte_implied_capacity_mw`, `load_factor_gap_pct` | Fiche région : les deux taux de charge et leur écart |
-| La production suit-elle le vent ? | `fact_department_weather_15min.wind_speed_100m_ms`, `production_regime` | Flèches de vent, régime attendu (sous le seuil de démarrage, charge partielle, pleine puissance, au-delà de la coupure) |
-| La donnée est-elle à jour ? | `measured_at`, `observed_at`, `freshness_minutes` | Date dans chaque fiche, badge « donnée ancienne » au-delà de 3 h |
+| Où est installé l'éolien, et quelle puissance ? | `dim_wind_turbine`, `dim_wind_farm`, agrégats par territoire | Étiquettes des régions puis des départements, parcs et éoliennes au clic |
+| Combien l'éolien produit-il maintenant, par région ? | `fact_regional_energy_15min.wind_mw`, `rte_load_factor_pct` | Couleur de chaque région, panneau de la région |
+| Le parc OREOL déclaré correspond-il à ce que voit RTE ? | `oreol_operating_capacity_mw`, `rte_implied_capacity_mw`, `load_factor_gap_pct` | Panneau de la région : les deux taux de charge et leur écart |
+| La production suit-elle le vent ? | `fact_department_weather_15min.wind_speed_100m_ms`, `production_regime` | Couleur et étiquette des départements, régime attendu (sous le seuil de démarrage, charge partielle, pleine puissance, au-delà de la coupure) |
+| La donnée est-elle à jour ? | `measured_at`, `observed_at`, `freshness_minutes` | Date dans chaque légende et chaque fiche, badge « donnée ancienne » au-delà de 3 h |
 
 Note : le parc OREOL est majoritairement terrestre, alors que RTE compte aussi
 l'éolien en mer. L'écart des taux de charge est donc à lire en tenant compte de cette
