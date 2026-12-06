@@ -5,18 +5,26 @@ jusqu'à la carte. Les choix qui la fondent sont dans les [ADR](adr/README.md) ;
 besoin métier est dans la [note de cadrage](projet_VENTURI_cadrage.md).
 
 1. [Vue d'ensemble](#1-vue-densemble)
-2. [Ports et adaptateurs](#2-ports-et-adaptateurs)
-3. [Lignage des données](#3-lignage-des-données)
-4. [Déroulé d'un job](#4-déroulé-dun-job)
-5. [Utilisation des données](#5-utilisation-des-données)
-6. [Catalogue des tables](#6-catalogue-des-tables)
-7. [Configuration](#7-configuration)
+2. [Hébergement en ligne](#2-hébergement-en-ligne)
+3. [Ports et adaptateurs](#3-ports-et-adaptateurs)
+4. [Lignage des données](#4-lignage-des-données)
+5. [Déroulé d'un job](#5-déroulé-dun-job)
+6. [Utilisation des données](#6-utilisation-des-données)
+7. [Catalogue des tables](#7-catalogue-des-tables)
+8. [Configuration](#8-configuration)
 
 ## 1. Vue d'ensemble
 
-Tout tourne sur une seule VM, avec deux services systemd : le planificateur, qui
-alimente les tables, et l'application, qui les lit. Ils ne partagent que des fichiers :
-les tables Delta sous `data/` et la base de supervision SQLite.
+Le même code tourne de deux façons, choisies par la configuration de la plateforme
+(`config/platform.yaml` ou `config/platform.ci.yaml`) :
+
+- **en ligne** (https://juliendlt.github.io/venturi/) : les jobs tournent toutes les
+  heures dans GitHub Actions, les données sont sur un stockage objet S3 (Backblaze
+  B2) et la carte est publiée en site statique sur GitHub Pages
+  ([section 2](#2-hébergement-en-ligne), [ADR 0016](adr/0016-hebergement-github-actions-s3.md)) ;
+- **sur un poste ou une VM**, ci-dessous : deux services systemd, le planificateur,
+  qui alimente les tables, et l'application, qui les lit. Ils ne partagent que des
+  fichiers : les tables Delta sous `data/` et la base de supervision SQLite.
 
 ```mermaid
 flowchart LR
@@ -62,11 +70,93 @@ flowchart LR
 | Planificateur | `venturi-scheduler` | Lance chaque job à sa fréquence, dans un sous-processus, avec une durée maximale ; purge l'historique de supervision. |
 | Lanceur | `venturi --job <nom>`, `--all`, `<pipeline>` | Exécute les pipelines d'un job dans l'ordre, avec une seule session Spark, et trace chaque exécution. |
 | Application | `venturi-map` | Sert la page Leaflet et l'API JSON ; lit les tables gold avec `deltalake`, sans JVM. |
+| Export statique | `venturi-export <dossier>` | Écrit la page et chaque réponse de l'API en fichiers, pour un hébergement statique. |
+| Supervision distante | `venturi-state pull\|push` | Copie la base de supervision depuis ou vers le stockage objet (CI). |
 
 L'application ne démarre jamais Spark : elle relit une table gold seulement quand sa
 version Delta change, et garde la réponse précédente si la relecture échoue.
 
-## 2. Ports et adaptateurs
+## 2. Hébergement en ligne
+
+Les jobs ne tournent que quelques minutes par heure, et la carte ne fait que lire des
+tables gold : aucune machine permanente n'est nécessaire. GitHub Actions lance les
+jobs toutes les heures sur une machine vierge. Les données qui doivent survivre d'un
+run à l'autre (tables Delta, landing, supervision) sont sur Backblaze B2, par son API
+compatible S3. Le résultat est publié en site statique sur GitHub Pages et intégré au
+portfolio ([ADR 0016](adr/0016-hebergement-github-actions-s3.md)).
+
+```mermaid
+flowchart TB
+    classDef gh fill:#eceff1,stroke:#24292f,color:#24292f
+    classDef s3 fill:#fdecea,stroke:#c62828,color:#4a1010
+    classDef web fill:#e3f2fd,stroke:#1e88e5,color:#0d2a45
+
+    subgraph REPO["Dépôt GitHub juliendlt/venturi"]
+        direction LR
+        WF["Workflow pipelines.yml<br/>cron horaire, sur master, à la demande"]:::gh
+        CODE["Code, config, fichiers versionnés<br/>(OREOL, contours)"]:::gh
+        SECRETS["Secrets B2_KEY_ID, B2_APPLICATION_KEY<br/>→ AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY"]:::gh
+    end
+
+    subgraph RUNNER["Runner GitHub Actions : machine vierge à chaque run"]
+        direction LR
+        PULL["1. venturi-state pull"]:::gh
+        SCHED["2. venturi-scheduler --once<br/>jobs dus, Spark local + Delta<br/>hadoop-aws (s3a)"]:::gh
+        PUSH["3. venturi-state push"]:::gh
+        EXPORT["4. venturi-export _site"]:::gh
+        PULL --> SCHED --> PUSH --> EXPORT
+    end
+
+    subgraph EXT["Sources externes"]
+        RTE["RTE eco2mix (ODRÉ)"]
+        OM["Open-Meteo"]
+    end
+
+    subgraph B2["Backblaze B2 : bucket venturi-lake, préfixe venturi/"]
+        direction LR
+        MON[("data/monitoring/venturi.db<br/>supervision SQLite")]:::s3
+        RAW[("data/raw<br/>landing")]:::s3
+        LAKE[("data/bronze · silver · gold<br/>tables Delta")]:::s3
+    end
+
+    subgraph WEB["Publication"]
+        direction LR
+        PAGES["GitHub Pages<br/>juliendlt.github.io/venturi/<br/>page + api/*.json"]:::web
+        PORTFOLIO["Portfolio juliendlt.github.io<br/>page du projet (iframe)"]:::web
+    end
+
+    REPO --> RUNNER
+    RTE & OM -- "HTTP" --> SCHED
+    MON -- "téléchargée" --> PULL
+    SCHED -- "dépose, lit<br/>(versioned_files : OREOL, contours)" --> RAW
+    SCHED -- "écrit, lit (s3a://)" --> LAKE
+    PUSH -- "copie cohérente" --> MON
+    LAKE -- "deltalake (s3://)" --> EXPORT
+    EXPORT -- "upload-pages-artifact<br/>deploy-pages" --> PAGES
+    PAGES --> PORTFOLIO
+```
+
+Ce qui change par rapport à une VM :
+
+| Sujet | VM ou poste (`platform.yaml`) | En ligne (`platform.ci.yaml`) |
+|---|---|---|
+| Lancement des jobs | `venturi-scheduler`, service permanent | `venturi-scheduler --once`, chaque heure (cron `17 * * * *`), une exécution à la fois (`concurrency`) |
+| Tables Delta | `data/` sous le projet | `s3a://venturi-lake/venturi/data/…`, emplacement résolu par `core/storage.py` |
+| Landing | `LocalLandingStore`, `data/raw` | `S3LandingStore` ; `landing.versioned_files` y copie OREOL et les contours |
+| Supervision | `data/monitoring/venturi.db` sur le disque | même base, récupérée avant les jobs et renvoyée après (`monitoring.backup: s3`) |
+| Retard du déclencheur | – | `scheduler.grace_minutes: 15` : un job horaire part dès 45 min après le précédent |
+| Application | `venturi-map`, serveur HTTP et API à jour en continu | site statique : instantané publié à la fin de chaque run |
+| Clés d'accès | – | secrets du dépôt, exposés en variables d'environnement, jamais dans la config |
+
+Le site statique reprend les chemins de l'API du serveur (`api/regions.json`…) : la
+page est la même dans les deux cas. Elle lit `api/meta.json` pour savoir si elle est
+servie en direct ou en instantané, et la supervision affiche alors la date de
+publication. L'instantané contient les 50 derniers runs, les 10 derniers de chaque
+pipeline et le détail (logs) de chaque run cité.
+
+Un second workflow, `ci.yml`, lance les tests à chaque pull request.
+
+## 3. Ports et adaptateurs
 
 Les pipelines et l'application ne dépendent que d'interfaces (`ports/`). Les
 implémentations (`adapters/`) sont choisies dans `config/platform.yaml` et assemblées
@@ -84,7 +174,7 @@ flowchart TB
 
     subgraph PORTS["ports/ (typing.Protocol)"]
         P1["SourceClient<br/>fetch(url, params)"]
-        P2["LandingStore<br/>save · list_files · read · purge"]
+        P2["LandingStore<br/>save · put · list_files · read · purge"]
         P3["RunStore<br/>start · finish · add_log · add_output"]
         P4["TableReader<br/>info (version) · read"]
     end
@@ -92,8 +182,9 @@ flowchart TB
     subgraph ADAPTERS["adapters/ (choisis par platform.yaml)"]
         A1["HttpSourceClient<br/>urllib, reprises, délai"]
         A2["LocalLandingStore<br/>data/raw, fichiers horodatés"]
+        A5["S3LandingStore<br/>stockage objet S3 (B2)"]
         A3["SqliteRunStore<br/>SQLite en mode WAL"]
-        A4["DeltaLakeTableReader<br/>deltalake + datafusion"]
+        A4["DeltaLakeTableReader<br/>deltalake + datafusion<br/>disque local ou S3"]
     end
 
     BOOT["bootstrap.py<br/>assemble selon platform.yaml"]
@@ -103,18 +194,21 @@ flowchart TB
     APP --> P3 & P4 & P2
     A1 -. implémente .-> P1
     A2 -. implémente .-> P2
+    A5 -. implémente .-> P2
     A3 -. implémente .-> P3
     A4 -. implémente .-> P4
-    BOOT --> A1 & A2 & A3 & A4
+    BOOT --> A1 & A2 & A3 & A4 & A5
     BOOT --> RUNNER
 ```
 
 Les lectures et écritures Spark ne passent pas par un port : elles sont centralisées
 dans `core/commons/reader.py` et `writer.py` (`read_table`, `write_table`,
 [ADR 0008](adr/0008-ecriture-des-tables-par-une-fonction.md)). C'est le seul endroit
-à adapter pour un autre service d'exécution.
+à adapter pour un autre service d'exécution. L'emplacement d'une table, chemin local
+ou URI `s3a://`, y est résolu par `core/storage.py` selon `storage.lake` ;
+`tables.yaml` ne donne qu'un chemin relatif.
 
-## 3. Lignage des données
+## 4. Lignage des données
 
 Chaque source suit la même chaîne : landing → bronze → silver → gold. Le gold des
 sources temps réel est croisé avec le gold OREOL, ce qui donne les indicateurs propres
@@ -128,7 +222,7 @@ flowchart LR
     classDef gold fill:#fff3c4,stroke:#c9a227,color:#3d3000
     classDef app fill:#e3f2fd,stroke:#1e88e5,color:#0d2a45
 
-    subgraph LANDING["Landing (data/raw)"]
+    subgraph LANDING["Landing (data/raw, en local ou sur S3)"]
         R1["oreol/wind_farm<br/>CSV versionné"]:::raw
         R2["oreol/wind_turbine<br/>CSV versionné"]:::raw
         R3["odre/eco2mix_regional<br/>CSV horodaté, 3 j"]:::raw
@@ -185,7 +279,7 @@ Règles de chaque zone :
 
 | Zone | Contenu | Règles |
 |---|---|---|
-| Landing | Fichiers bruts sous `data/raw/<source>/<jeu>/` | Fichiers OREOL et contours versionnés ; extractions RTE et Open-Meteo horodatées (`20261205T083000Z.csv`) et purgées après `retention_days` ; une réponse vide n'écrit rien ([ADR 0015](adr/0015-sources-temps-reel.md)). |
+| Landing | Fichiers bruts sous `data/raw/<source>/<jeu>/`, en local ou sur S3 | Fichiers OREOL et contours versionnés, copiés sur S3 par `landing.versioned_files` ; extractions RTE et Open-Meteo horodatées (`20261205T083000Z.csv`) et purgées après `retention_days` ; une réponse vide n'écrit rien ([ADR 0015](adr/0015-sources-temps-reel.md)). |
 | Bronze | Copie fidèle de la landing | Schéma déclaré, une colonne `StringType` par champ, plus `_source_file` ([ADR 0007](adr/0007-schemas-bronze-en-chaine.md)). |
 | Silver | Une ligne par entité, typée | Un seul `select`, colonnes en anglais, `cast` strict ; dédoublonnage qui garde le fichier source le plus récent ([ADR 0009](adr/0009-transformations-silver.md)). |
 | Gold | Dimensions, agrégats et faits | Jointure à gauche, puis un seul `select` ([ADR 0010](adr/0010-dimensions-gold.md)) ; les agrégats par territoire lisent `dim_wind_turbine` ([ADR 0012](adr/0012-agregats-gold-par-territoire.md)). |
@@ -194,7 +288,7 @@ Dépendances entre jobs : `eco2mix` et `weather` lisent les agrégats gold produ
 `oreol`. Au premier lancement, il faut donc exécuter `oreol` en premier. Ensuite, chaque
 job relit la dernière version disponible.
 
-## 4. Déroulé d'un job
+## 5. Déroulé d'un job
 
 ```mermaid
 sequenceDiagram
@@ -204,7 +298,7 @@ sequenceDiagram
     participant R as runner
     participant P as Pipeline
     participant SRC as RTE (HTTP)
-    participant L as data/raw
+    participant L as Landing (data/raw ou S3)
     participant D as Tables Delta
     participant DB as venturi.db
 
@@ -237,7 +331,7 @@ sequenceDiagram
 La session Spark n'est créée qu'au premier pipeline qui en a besoin : un pipeline
 landing ne démarre pas de JVM. Elle est ensuite partagée par tout le job.
 
-## 5. Utilisation des données
+## 6. Utilisation des données
 
 ### Carte
 
@@ -263,23 +357,23 @@ flowchart TB
     N3 -. "Retour, Échap, dézoom" .-> N2
     N2 -. "Retour, Échap, dézoom" .-> N1
 
-    R["/api/regions<br/>/api/energy<br/>/api/geo/regions"]:::api --> N1
-    D["/api/departments<br/>/api/weather<br/>/api/geo/departments"]:::api --> N2
-    F["/api/farms"]:::api --> N3
-    T["/api/turbines"]:::api --> N4
+    R["/api/regions.json<br/>/api/energy.json<br/>/api/geo/regions.json"]:::api --> N1
+    D["/api/departments.json<br/>/api/weather.json<br/>/api/geo/departments.json"]:::api --> N2
+    F["/api/farms.json"]:::api --> N3
+    T["/api/turbines.json"]:::api --> N4
 ```
 
 | Route | Table ou fichier | Niveau |
 |---|---|---|
-| `/api/regions` | `gold.agg_wind_turbine_region` | France (étiquettes, panneau) |
-| `/api/energy` | `gold.fact_regional_energy_15min` | France (couleur), région (fiche RTE, courbe 24 h) |
-| `/api/geo/regions` | `data/raw/geo/region_boundary/regions.geojson` | France, contours |
-| `/api/departments` | `gold.agg_wind_turbine_department` | Région (étiquettes, panneau) |
-| `/api/weather` | `gold.fact_department_weather_15min` | Région (couleur, étiquette), département (vent) |
-| `/api/geo/departments` | `data/raw/geo/department_boundary/departements.geojson` | Région et département, contours |
-| `/api/farms` | `gold.dim_wind_farm` | Département, parc |
-| `/api/turbines` | `gold.dim_wind_turbine` | Parc |
-| `/api/sources` | `config/landing.yaml` | Tous : attribution, licences |
+| `/api/regions.json` | `gold.agg_wind_turbine_region` | France (étiquettes, panneau) |
+| `/api/energy.json` | `gold.fact_regional_energy_15min` | France (couleur), région (fiche RTE, courbe 24 h) |
+| `/api/geo/regions.json` | `data/raw/geo/region_boundary/regions.geojson` | France, contours |
+| `/api/departments.json` | `gold.agg_wind_turbine_department` | Région (étiquettes, panneau) |
+| `/api/weather.json` | `gold.fact_department_weather_15min` | Région (couleur, étiquette), département (vent) |
+| `/api/geo/departments.json` | `data/raw/geo/department_boundary/departements.geojson` | Région et département, contours |
+| `/api/farms.json` | `gold.dim_wind_farm` | Département, parc |
+| `/api/turbines.json` | `gold.dim_wind_turbine` | Parc |
+| `/api/sources.json` | `config/landing.yaml` | Tous : attribution, licences |
 
 Les chiffres des étiquettes portent sur le parc **en exploitation**
 (`operating_capacity_mw`, `operating_turbine_count`) ; le total tous états est
@@ -310,10 +404,10 @@ flowchart LR
     T3[("run_log<br/>niveau, message")]:::db
     LAKE[("Tables gold<br/>colonne de fraîcheur")]
 
-    T1 & T2 --> O["/api/monitoring/overview"]:::api
-    T1 --> R["/api/monitoring/runs"]:::api
-    T1 & T2 & T3 --> D["/api/monitoring/runs/&lt;id&gt;"]:::api
-    LAKE --> F["/api/monitoring/freshness"]:::api
+    T1 & T2 --> O["/api/monitoring/overview.json"]:::api
+    T1 --> R["/api/monitoring/pipelines/&lt;nom&gt;.json"]:::api
+    T1 & T2 & T3 --> D["/api/monitoring/runs/&lt;id&gt;.json"]:::api
+    LAKE --> F["/api/monitoring/freshness.json"]:::api
 
     O --> V1["État par job et par pipeline"]:::ui
     R --> V2["Historique d'un pipeline<br/>(10 derniers runs)"]:::ui
@@ -325,7 +419,7 @@ La fraîcheur est jugée sur la date de la donnée la plus récente (`freshness_
 pas sur l'heure du dernier run : une API qui répond sans données récentes est donc
 signalée.
 
-## 6. Catalogue des tables
+## 7. Catalogue des tables
 
 Les noms suivent l'[ADR 0002](adr/0002-nomenclature-des-tables.md). Le code utilise la
 clé de `tables.yaml`, stable d'une zone à l'autre ; le nom physique se change dans le
@@ -344,17 +438,19 @@ Les sources temps réel en bronze sont `bronze.odre_eco2mix_regional_tr` et
 `bronze.open_meteo_current`. Le bronze OREOL reprend la clé : `bronze.wind_farm` et
 `bronze.wind_turbine`.
 
-## 7. Configuration
+## 8. Configuration
 
 Le comportement se règle dans `config/`, sans toucher au code :
 
 | Fichier | Contenu | Utilisé par |
 |---|---|---|
 | `tables.yaml` | Tables par zone : nom complet, chemin, version | Pipelines (`load_tables`), application |
-| `landing.yaml` | Jeux bruts : dossier, attribution, licence, fraîcheur, bloc `extract` (URL, paramètres, rétention) | Pipelines landing et bronze, application (`/api/sources`, fraîcheur) |
+| `landing.yaml` | Jeux bruts : dossier, attribution, licence, fraîcheur, bloc `extract` (URL, paramètres, rétention) | Pipelines landing et bronze, application (`/api/sources.json`, fraîcheur) |
 | `jobs.yaml` | Jobs : pipelines dans l'ordre, fréquence | Lanceur, planificateur |
 | `platform.yaml` | Adaptateurs choisis, HTTP, supervision, serveur, planificateur | `bootstrap.py` |
+| `platform.ci.yaml` | Plateforme en ligne : tables, landing et supervision sur S3 (B2), marge du planificateur | `bootstrap.py`, choisi par `VENTURI_PLATFORM` |
 | `log4j2-spark.properties` | Journaux de la JVM Spark en local | `core/spark.py` |
+| `.github/workflows/` | `ci.yml` (tests), `pipelines.yml` (jobs horaires, publication sur Pages) | GitHub Actions |
 
 Ajouter une source suit la skill `nouvelle-source` : déclarer le jeu dans
 `landing.yaml`, écrire les pipelines landing → gold, les enregistrer dans
