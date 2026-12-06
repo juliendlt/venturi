@@ -3,6 +3,7 @@ name = "venturi-data-prep"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "boto3>=1.44.19",
     "delta-spark>=4.4.1",
     "deltalake>=1.7.0",
     "ipykernel>=7.4.0",
@@ -10,12 +11,15 @@ dependencies = [
     "pydantic>=2.14.3",
     "pyspark>=4.2.0",
     "pyyaml>=6.0.3",
+    "tzdata>=2026.6",
 ]
 
 [project.scripts]
 venturi = "venturi.main:main"
 venturi-map = "venturi.app.server:main"
 venturi-scheduler = "venturi.scheduler:main"
+venturi-state = "venturi.state:main"
+venturi-export = "venturi.app.export:main"
 
 [build-system]
 requires = ["hatchling"]

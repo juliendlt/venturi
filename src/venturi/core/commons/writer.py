@@ -3,8 +3,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Literal
 
-from ...config import PROJECT_ROOT
 from ..spark import on_databricks
+from ..storage import spark_table_path
 from .options import CsvWriteOptions, DeltaWriteOptions, Options
 
 if TYPE_CHECKING:
@@ -81,13 +81,13 @@ def write_table(df: DataFrame, table: TableModel, mode: WriteMode = "append") ->
     (sans recalculer le DataFrame), pour la supervision.
 
     Sur Databricks, la table est managée par Unity Catalog sous `full_table_name`.
-    En local, Spark ne connaît pas le catalogue : la table est `<schéma>.<table>`,
-    stockée à `table_path`.
+    Hors Databricks, Spark ne connaît pas le catalogue : la table est `<schéma>.<table>`,
+    stockée à `table_path`, sur le disque local ou sur S3 (`core/storage.py`).
     """
     if on_databricks():
         name, path = table.full_table_name, None
     else:
-        name, path = f"{table.schema_name}.{table.table_name}", str(PROJECT_ROOT / table.table_path)
+        name, path = f"{table.schema_name}.{table.table_name}", spark_table_path(table)
 
     df.sparkSession.sql(f"CREATE SCHEMA IF NOT EXISTS {name.rsplit('.', 1)[0]}")
     DeltaWriter(name, mode, table_path=path).write(df)

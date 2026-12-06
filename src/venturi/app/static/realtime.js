@@ -184,7 +184,7 @@
     // Charge les données ; une source en échec n'empêche pas l'affichage des autres.
     async load() {
       const [sources, energy, weather] = await Promise.allSettled([
-        getJson("/api/sources"), getJson("/api/energy"), getJson("/api/weather"),
+        getJson("api/sources.json"), getJson("api/energy.json"), getJson("api/weather.json"),
       ]);
       if (sources.status === "fulfilled") state.sources = sources.value;
       if (energy.status === "fulfilled") state.energy = new Map(energy.value.map(e => [e.code, e]));

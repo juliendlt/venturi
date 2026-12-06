@@ -11,6 +11,7 @@ oreol:
   description: Registre OREOL des parcs et aérogénérateurs, du fichier brut au gold
   every_minutes: 1440
   pipelines:
+    - landing.versioned_files
     - bronze.wind_farm
     - bronze.wind_turbine
     - silver.wind_farm

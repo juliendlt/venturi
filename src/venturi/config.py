@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import yaml
@@ -34,6 +35,13 @@ def load_jobs(path: Path = JOBS_CONFIG_PATH) -> JobsModel:
     return JobsModel.model_validate(_load_yaml(path))
 
 
-def load_platform(path: Path = PLATFORM_CONFIG_PATH) -> PlatformModel:
+def platform_config_path() -> Path:
+    """Fichier de plateforme : `VENTURI_PLATFORM` s'il est défini (ex. la CI), sinon
+    `config/platform.yaml`. Un chemin relatif part de la racine du projet."""
+    chosen = os.environ.get("VENTURI_PLATFORM")
+    return PROJECT_ROOT / chosen if chosen else PLATFORM_CONFIG_PATH
+
+
+def load_platform(path: Path | None = None) -> PlatformModel:
     """Charge et valide les services de la plateforme et leurs adaptateurs"""
-    return PlatformModel.model_validate(_load_yaml(path))
+    return PlatformModel.model_validate(_load_yaml(path or platform_config_path()))

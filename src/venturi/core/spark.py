@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from venturi.config import PROJECT_ROOT
@@ -45,7 +46,45 @@ def build_spark(app_name: str) -> SparkSession:
         # Niveaux de journaux de la JVM, appliqués dès son démarrage.
         .config("spark.driver.extraJavaOptions", f"-Dlog4j2.configurationFile={LOG4J2_CONFIG.as_uri()}")
     )
-    return configure_spark_with_delta_pip(builder).getOrCreate()
+    return configure_spark_with_delta_pip(_with_s3(builder), extra_packages=_s3_packages()).getOrCreate()
+
+
+def _uses_s3() -> bool:
+    from .storage import storage
+
+    return "s3" in (storage().lake, storage().landing)
+
+
+def _hadoop_version() -> str:
+    """Version de Hadoop livrée avec PySpark : hadoop-aws doit être la même."""
+    import pyspark
+
+    jars = Path(pyspark.__file__).parent / "jars"
+    api = next(jars.glob("hadoop-client-api-*.jar"))
+    return api.stem.removeprefix("hadoop-client-api-")
+
+
+def _s3_packages() -> list[str]:
+    return [f"org.apache.hadoop:hadoop-aws:{_hadoop_version()}"] if _uses_s3() else []
+
+
+def _with_s3(builder):
+    """Accès `s3a://` au stockage objet (ADR 0016). Les clés viennent des variables
+    d'environnement AWS_ACCESS_KEY_ID et AWS_SECRET_ACCESS_KEY, lues par la chaîne
+    d'authentification par défaut de S3A."""
+    if not _uses_s3():
+        return builder
+    from .storage import storage
+
+    s3 = storage().s3
+    builder = builder.config("spark.hadoop.fs.s3a.endpoint.region", s3.region)
+    if s3.endpoint:
+        # Stockage compatible S3 (Backblaze B2…) : adresse du service, chemins de style « path ».
+        builder = (
+            builder.config("spark.hadoop.fs.s3a.endpoint", s3.endpoint)
+            .config("spark.hadoop.fs.s3a.path.style.access", "true")
+        )
+    return builder
 
 
 class SparkProvider:

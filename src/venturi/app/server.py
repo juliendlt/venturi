@@ -38,6 +38,9 @@ CONTENT_TYPES = {
 
 logger = logging.getLogger("venturi.app")
 
+# Runs affichés dans l'historique d'un pipeline (onglet Supervision).
+PIPELINE_HISTORY = 10
+
 
 def _json_default(value: Any) -> str:
     if isinstance(value, datetime):
@@ -137,20 +140,20 @@ def build_routes(refresh_seconds: int) -> tuple[dict[str, DatasetCache], Monitor
 
     gold = tables.gold
     routes = {
-        "/api/regions": cache(["wind_turbine_region"], lambda: datasets.regions(reader, gold["wind_turbine_region"])),
-        "/api/departments": cache(["wind_turbine_department"], lambda: datasets.departments(reader, gold["wind_turbine_department"])),
-        "/api/farms": cache(["wind_farm"], lambda: datasets.farms(reader, gold["wind_farm"])),
-        "/api/turbines": cache(["wind_turbine"], lambda: datasets.turbines(reader, gold["wind_turbine"])),
-        "/api/energy": cache(["regional_energy"], lambda: datasets.regional_energy(reader, gold["regional_energy"])),
-        "/api/weather": cache(["department_weather"], lambda: datasets.department_weather(reader, gold["department_weather"])),
-        "/api/geo/regions": LandedFileDataset(
+        "/api/regions.json": cache(["wind_turbine_region"], lambda: datasets.regions(reader, gold["wind_turbine_region"])),
+        "/api/departments.json": cache(["wind_turbine_department"], lambda: datasets.departments(reader, gold["wind_turbine_department"])),
+        "/api/farms.json": cache(["wind_farm"], lambda: datasets.farms(reader, gold["wind_farm"])),
+        "/api/turbines.json": cache(["wind_turbine"], lambda: datasets.turbines(reader, gold["wind_turbine"])),
+        "/api/energy.json": cache(["regional_energy"], lambda: datasets.regional_energy(reader, gold["regional_energy"])),
+        "/api/weather.json": cache(["department_weather"], lambda: datasets.department_weather(reader, gold["department_weather"])),
+        "/api/geo/regions.json": LandedFileDataset(
             landing_store, landing.geo["region_boundary"].file_path, {"type": "FeatureCollection", "features": []}
         ),
-        "/api/geo/departments": LandedFileDataset(
+        "/api/geo/departments.json": LandedFileDataset(
             landing_store, landing.geo["department_boundary"].file_path, {"type": "FeatureCollection", "features": []}
         ),
         # Source, licence et lien de chaque jeu, pour l'attribution affichée (US-05).
-        "/api/sources": StaticDataset({
+        "/api/sources.json": StaticDataset({
             f"{source}.{key}": {"label": item.label, "attribution": item.attribution, "license": item.license, "url": item.source_url}
             for source, key, item in landing.items()
         }),
@@ -172,19 +175,23 @@ def build_handler(routes: dict[str, DatasetCache], monitoring: MonitoringService
                     self._send(routes[path].get(), "application/json; charset=utf-8", compressed=True)
                 elif path == "/api/health":
                     self._json({"status": "ok", "time": datetime.now(UTC)})
-                elif path == "/api/monitoring/overview":
+                elif path == "/api/meta.json":
+                    self._json({"mode": "live", "generated_at": datetime.now(UTC)})
+                elif path == "/api/monitoring/overview.json":
                     self._json(monitoring.overview())
-                elif path == "/api/monitoring/runs":
+                elif path == "/api/monitoring/runs.json":
                     try:
                         limit = max(1, min(int(query.get("limit", ["50"])[0]), 500))
                     except ValueError:
                         self.send_error(HTTPStatus.BAD_REQUEST, "limit doit être un entier")
                         return
                     self._json(monitoring.runs(limit, query.get("pipeline", [None])[0]))
-                elif path.startswith("/api/monitoring/runs/"):
-                    detail = monitoring.run_detail(path.removeprefix("/api/monitoring/runs/"))
+                elif path.startswith("/api/monitoring/pipelines/") and path.endswith(".json"):
+                    self._json(monitoring.runs(PIPELINE_HISTORY, path.removeprefix("/api/monitoring/pipelines/").removesuffix(".json")))
+                elif path.startswith("/api/monitoring/runs/") and path.endswith(".json"):
+                    detail = monitoring.run_detail(path.removeprefix("/api/monitoring/runs/").removesuffix(".json"))
                     self._json(detail) if detail else self.send_error(HTTPStatus.NOT_FOUND)
-                elif path == "/api/monitoring/freshness":
+                elif path == "/api/monitoring/freshness.json":
                     self._json(monitoring.freshness())
                 else:
                     self.send_error(HTTPStatus.NOT_FOUND)

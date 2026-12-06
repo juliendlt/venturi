@@ -86,6 +86,43 @@ Toute la configuration est dans `config/` : tables (`tables.yaml`), fichiers et
 sources (`landing.yaml`), jobs et fréquences (`jobs.yaml`), adaptateurs, serveur et
 planificateur (`platform.yaml`).
 
+## Publier avec GitHub Actions
+
+La carte publiée (https://juliendlt.github.io/venturi/) est produite par le workflow
+`.github/workflows/pipelines.yml`, toutes les heures (ADR 0016) :
+
+1. `venturi-state pull` récupère la base de supervision sur le stockage objet ;
+2. `venturi-scheduler --once` lance les jobs dus ;
+3. `venturi-state push` renvoie la base ;
+4. `venturi-export _site` écrit la carte et la supervision en site statique, publié
+   sur GitHub Pages.
+
+Les tables Delta, la landing et la supervision sont sur Backblaze B2, par son API
+compatible S3 (`config/platform.ci.yaml`, choisi par `VENTURI_PLATFORM`).
+
+Mise en place, une fois :
+
+1. Créer un compte [Backblaze B2](https://www.backblaze.com/cloud-storage), puis un
+   bucket privé. Reporter son nom, sa région et son endpoint S3 (affichés sur la
+   page du bucket, par exemple `s3.eu-central-003.backblazeb2.com`) dans le bloc
+   `storage.s3` de `config/platform.ci.yaml`.
+2. Créer une *Application Key* limitée à ce bucket, en lecture et écriture.
+3. Dans le dépôt GitHub, *Settings → Secrets and variables → Actions*, ajouter
+   `B2_KEY_ID` (keyID) et `B2_APPLICATION_KEY` (applicationKey).
+4. *Settings → Pages* : source « GitHub Actions ».
+5. Lancer le workflow « Pipelines et carte » à la main (*Actions → Run workflow*).
+
+Pour tester la même plateforme depuis un poste :
+
+```bash
+export VENTURI_PLATFORM=config/platform.ci.yaml AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
+uv run venturi --job oreol
+uv run venturi-export _site && python -m http.server -d _site 8000
+```
+
+GitHub désactive les workflows planifiés après 60 jours sans activité sur le
+dépôt : les réactiver depuis l'onglet *Actions*.
+
 ## Déployer sur une VM
 
 Sur une VM Linux (Debian, Ubuntu) avec Java 21 et [uv](https://docs.astral.sh/uv/) :

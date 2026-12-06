@@ -16,12 +16,14 @@ from .gold.wind_turbine_department import GoldWindTurbineDepartment
 from .gold.wind_turbine_region import GoldWindTurbineRegion
 from .landing.department_weather import LandingDepartmentWeather
 from .landing.eco2mix_regional import LandingEco2mixRegional
+from .landing.versioned_files import LandingVersionedFiles
 from .silver.department_weather import SilverDepartmentWeather
 from .silver.regional_energy import SilverRegionalEnergy
 from .silver.wind_farm import SilverWindFarm
 from .silver.wind_turbine import SilverWindTurbine
 
 _PIPELINES: list[type[Pipeline]] = [
+    LandingVersionedFiles,
     LandingEco2mixRegional,
     LandingDepartmentWeather,
     BronzeWindFarm,

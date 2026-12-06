@@ -1,8 +1,8 @@
 """Lecture des tables Delta sans Spark, avec la bibliothèque `deltalake` (delta-rs).
 
 L'application démarre en une seconde et relit une table dès que sa version change,
-sans session Spark. Les tables sont lues à leur `table_path`, comme `read_table` en
-local (ADR 0008).
+sans session Spark. Les tables sont lues à leur `table_path`, sous une racine locale
+ou S3 (ADR 0008, 0016).
 """
 
 from __future__ import annotations
@@ -21,12 +21,19 @@ if TYPE_CHECKING:
 
 
 class DeltaLakeTableReader:
-    def __init__(self, project_root: Path):
-        self.project_root = project_root
+    def __init__(self, root: Path | str, storage_options: dict[str, str] | None = None):
+        """root : dossier local, ou URI `s3://bucket/préfixe` avec ses `storage_options`."""
+        self.root = root
+        self.storage_options = storage_options
+
+    def _uri(self, table: TableModel) -> str:
+        if isinstance(self.root, Path):
+            return str(self.root / table.table_path)
+        return f"{self.root}/{table.table_path}"
 
     def _open(self, table: TableModel) -> DeltaTable | None:
         try:
-            return DeltaTable(str(self.project_root / table.table_path))
+            return DeltaTable(self._uri(table), storage_options=self.storage_options)
         except TableNotFoundError:
             return None
 

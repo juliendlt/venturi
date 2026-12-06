@@ -26,18 +26,22 @@ from .ports.monitoring import RunStore
 logger = logging.getLogger("venturi.scheduler")
 
 
-def due_jobs(jobs: JobsModel, store: RunStore, now: datetime, attempts: dict[str, datetime]) -> list[str]:
-    """Jobs planifiés dont le dernier lancement date d'au moins `every_minutes`.
+def due_jobs(
+    jobs: JobsModel, store: RunStore, now: datetime, attempts: dict[str, datetime], grace: timedelta = timedelta(0)
+) -> list[str]:
+    """Jobs planifiés dont le dernier lancement date d'au moins `every_minutes`, moins `grace`.
 
     `attempts` garde les lancements de ce processus : un job qui échoue avant
     d'écrire dans la supervision (config invalide) n'est pas relancé en boucle.
+    `grace` absorbe le retard d'un déclencheur externe (cron de la CI) : sans elle, un
+    job horaire lancé à 59 min d'intervalle attendrait le tour suivant.
     """
     due = []
     for name, job in jobs.items():
         if job.every_minutes is None:
             continue
         starts = [start for start in (store.last_job_start(name), attempts.get(name)) if start is not None]
-        if not starts or now - max(starts) >= timedelta(minutes=job.every_minutes):
+        if not starts or now - max(starts) >= timedelta(minutes=job.every_minutes) - grace:
             due.append(name)
     return due
 
@@ -68,7 +72,8 @@ def tick(store: RunStore, platform: PlatformModel, attempts: dict[str, datetime]
     """Un tour du planificateur : lance les jobs dus, puis purge l'historique."""
     # La config est relue à chaque tour : un job ajouté est pris en compte sans redémarrage.
     jobs = load_jobs()
-    for job in due_jobs(jobs, store, datetime.now(UTC), attempts):
+    grace = timedelta(minutes=platform.scheduler.grace_minutes)
+    for job in due_jobs(jobs, store, datetime.now(UTC), attempts, grace):
         attempts[job] = datetime.now(UTC)
         launch(job, store, platform.scheduler.job_timeout_minutes)
     purged = store.purge(datetime.now(UTC) - timedelta(days=platform.monitoring.retention_days), KEEP_RUNS_PER_PIPELINE)
