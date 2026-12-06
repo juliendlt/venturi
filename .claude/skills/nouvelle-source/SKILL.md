@@ -62,7 +62,8 @@ gauche puis un `select`).
 
 - Route `/api/<cle>` dans `src/venturi/app/server.py`, lue par le `TableReader`
   (colonnes renommées par un dictionnaire explicite).
-- Couche dans `static/index.html` avec source, licence et date de fraîcheur
+- Affichage dans `static/map.js` (niveau de navigation concerné) et mise en forme
+  dans `static/realtime.js`, avec source, licence et date de fraîcheur
   (agent `frontend-carte`).
 - Source ajoutée au tableau des sources du `README.md`.
 

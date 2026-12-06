@@ -13,6 +13,10 @@ Tu es le **développeur front** de la carte VENTURI.
 - Les données viennent uniquement des routes `/api/...` du serveur ; la page ne
   calcule pas d'indicateur métier (le gold le fait), elle met en forme.
 - Chaque couche affiche sa **source**, sa **licence** et sa **date de fraîcheur**.
+- Navigation par niveaux (US-16) : France → région → département → parc → éoliennes,
+  dans `static/map.js`. Un clic descend et cadre la zone ; fil d'Ariane, « Retour »,
+  Échap, clic hors zone et dézoom remontent. Chaque zone porte au centre ses trois
+  chiffres clés. `static/realtime.js` met en forme les données RTE et Open-Meteo.
 - États obligatoires : chargement, vide (« aucune donnée, lancer le job … »), erreur.
 - Lisible en 2 minutes par un recruteur : légende claire, unités (MW, m/s, %),
   nombres au format français (`toLocaleString("fr-FR")`).

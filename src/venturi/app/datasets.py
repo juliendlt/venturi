@@ -78,6 +78,7 @@ FARM_COLUMNS = {
     "id": "farm_id",
     "name": "farm_name",
     "department": "department_code",
+    "region": "region_code",
     "capacity_mw": "capacity_mw",
     "turbine_count": "turbine_count",
     "located_turbine_count": "located_turbine_count",
