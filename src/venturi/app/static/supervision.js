@@ -154,10 +154,16 @@
 
   async function refresh() {
     try {
-      const [overview, fresh] = await Promise.all([getJson("/api/monitoring/overview"), getJson("/api/monitoring/freshness")]);
+      const [overview, fresh, meta] = await Promise.all([
+        getJson("api/monitoring/overview.json"), getJson("api/monitoring/freshness.json"), getJson("api/meta.json"),
+      ]);
       const neverRun = overview.summary.runs_24h === 0 && overview.pipelines.every(p => !p.last_run);
+      // Démo statique (GitHub Pages) : instantané publié par la CI après chaque exécution des jobs.
+      const bar = meta.mode === "static"
+        ? `Instantané publié par GitHub Actions le ${esc(when(meta.generated_at))} · jobs exécutés toutes les heures`
+        : `Mis à jour ${esc(when(overview.generated_at))} · actualisation automatique toutes les 30 s`;
       root.innerHTML = `
-        <div class="bar">Mis à jour ${esc(when(overview.generated_at))} · actualisation automatique toutes les 30 s
+        <div class="bar">${bar}
           <button type="button" class="small" id="sup-refresh">Actualiser</button></div>
         ${neverRun ? '<div class="card empty" style="margin-top:12px">Aucun run enregistré. Lancer un job : <code>uv run venturi --job oreol</code></div>' : ""}
         ${tiles(overview.summary)}
@@ -182,7 +188,7 @@
 
   async function showHistory(pipeline) {
     openDrawer(`Historique · ${pipeline}`, '<div class="empty">Chargement…</div>');
-    const runs = await getJson(`/api/monitoring/runs?pipeline=${encodeURIComponent(pipeline)}&limit=10`);
+    const runs = await getJson(`api/monitoring/pipelines/${encodeURIComponent(pipeline)}.json`);
     drawerBody.innerHTML = runs.length ? `<table class="grid">
         <thead><tr><th>Début</th><th>Statut</th><th>Durée</th><th>Lignes</th><th>Job</th></tr></thead>
         <tbody>${runs.map(run => `<tr class="clickable" tabindex="0" data-run="${esc(run.run_id)}" title="Voir les logs">
@@ -195,7 +201,7 @@
 
   async function showRun(runId) {
     openDrawer("Run", '<div class="empty">Chargement…</div>');
-    const { run, outputs, logs } = await getJson(`/api/monitoring/runs/${encodeURIComponent(runId)}`);
+    const { run, outputs, logs } = await getJson(`api/monitoring/runs/${encodeURIComponent(runId)}.json`);
     drawerTitle.textContent = `Run · ${run.pipeline}`;
     drawerBody.innerHTML = `
       ${run.error ? `<div class="error-box"><b>Erreur :</b> ${esc(run.error)}</div>` : ""}

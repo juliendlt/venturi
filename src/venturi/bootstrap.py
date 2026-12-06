@@ -41,6 +41,12 @@ def build_landing_store(platform: PlatformModel, project_root: Path) -> LandingS
             from .adapters.local_landing import LocalLandingStore
 
             return LocalLandingStore(project_root)
+        case "s3":
+            from .adapters.s3 import s3_client
+            from .adapters.s3_landing import S3LandingStore
+
+            s3 = platform.storage.s3
+            return S3LandingStore(s3_client(s3), s3.bucket, s3.prefix)
 
 
 def build_table_reader(platform: PlatformModel, project_root: Path) -> TableReader:
@@ -48,4 +54,16 @@ def build_table_reader(platform: PlatformModel, project_root: Path) -> TableRead
         case "deltalake":
             from .adapters.delta_table_reader import DeltaLakeTableReader
 
+            if platform.storage.lake == "s3":
+                from .adapters.s3 import deltalake_options
+
+                s3 = platform.storage.s3
+                return DeltaLakeTableReader(f"s3://{s3.bucket}/{s3.prefix}", deltalake_options(s3))
             return DeltaLakeTableReader(project_root)
+
+
+def build_s3_client(platform: PlatformModel):
+    """Client du stockage objet déclaré dans `storage.s3` (copie de la supervision)."""
+    from .adapters.s3 import s3_client
+
+    return s3_client(platform.storage.s3)
