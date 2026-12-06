@@ -146,6 +146,9 @@ def build_routes(refresh_seconds: int) -> tuple[dict[str, DatasetCache], Monitor
         "/api/geo/regions": LandedFileDataset(
             landing_store, landing.geo["region_boundary"].file_path, {"type": "FeatureCollection", "features": []}
         ),
+        "/api/geo/departments": LandedFileDataset(
+            landing_store, landing.geo["department_boundary"].file_path, {"type": "FeatureCollection", "features": []}
+        ),
         # Source, licence et lien de chaque jeu, pour l'attribution affichée (US-05).
         "/api/sources": StaticDataset({
             f"{source}.{key}": {"label": item.label, "attribution": item.attribution, "license": item.license, "url": item.source_url}

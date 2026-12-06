@@ -50,12 +50,14 @@ lancés » ; les autres jobs continuent. Un pipeline seul se lance aussi par son
 
 L'application a deux onglets :
 
-- **Carte** : une bulle par région, puis par département, puis un point par parc,
-  puis les aérogénérateurs, selon le zoom. Les régions sont colorées selon le taux
-  de charge éolien publié par RTE ; la fiche d'une région met côte à côte le parc
-  installé (OREOL) et la production mesurée (RTE), avec la courbe des 24 dernières
-  heures. Des flèches donnent le vent à 100 m par département. Chaque chiffre
-  porte sa source et sa date.
+- **Carte** : navigation au clic, de la France aux régions, aux départements, aux
+  parcs puis aux éoliennes ; chaque clic cadre la zone choisie, et le fil d'Ariane,
+  « Retour », Échap ou un dézoom remontent. Chaque région porte au centre sa
+  puissance et son nombre d'éoliennes en exploitation (OREOL), et son taux de charge
+  éolien (RTE), qui la colore. Chaque département porte sa puissance, ses éoliennes
+  et le vent à 100 m (Open-Meteo), qui le colore. Le panneau détaille le niveau
+  affiché : production RTE et courbe des 24 dernières heures pour une région, vent
+  pour un département, fiche d'un parc. Chaque chiffre porte sa source et sa date.
 - **Supervision** : runs des dernières 24 heures, erreurs, dernier état de chaque
   pipeline, historique et logs d'un run, fraîcheur des sources et des tables.
 
