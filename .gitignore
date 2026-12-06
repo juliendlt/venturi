@@ -12,3 +12,9 @@ __pycache__/
 !/data/**/
 !/data/raw/**
 !/data/**/.gitkeep
+# Extractions automatiques (landing.yaml, bloc `extract`) : produites par les jobs.
+/data/raw/odre/
+/data/raw/open_meteo/
+
+# Export statique de la carte (venturi-export)
+/_site/

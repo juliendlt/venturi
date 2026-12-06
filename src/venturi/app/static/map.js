@@ -564,8 +564,8 @@
   async function start() {
     map.fitBounds(FRANCE_BOUNDS, viewPadding());
     const [regions, departments, farms, turbines, regionShapes, departmentShapes] = await Promise.all([
-      fetchJson("/api/regions"), fetchJson("/api/departments"), fetchJson("/api/farms"), fetchJson("/api/turbines"),
-      fetchJson("/api/geo/regions"), fetchJson("/api/geo/departments"),
+      fetchJson("api/regions.json"), fetchJson("api/departments.json"), fetchJson("api/farms.json"), fetchJson("api/turbines.json"),
+      fetchJson("api/geo/regions.json"), fetchJson("api/geo/departments.json"),
     ]);
     if (!farms.length) {
       document.getElementById("status").innerHTML =

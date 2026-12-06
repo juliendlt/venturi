@@ -17,9 +17,12 @@ class LocalLandingStore:
         return str(self.project_root / file_path)
 
     def save(self, file_path: str, content: bytes, extension: str, landed_at: datetime) -> LandedFile:
+        return self.put(file_path, f"{landed_at.astimezone(UTC):%Y%m%dT%H%M%SZ}.{extension}", content)
+
+    def put(self, file_path: str, name: str, content: bytes) -> LandedFile:
         folder = Path(self.resolve(file_path))
         folder.mkdir(parents=True, exist_ok=True)
-        target = folder / f"{landed_at.astimezone(UTC):%Y%m%dT%H%M%SZ}.{extension}"
+        target = folder / name
         # Écriture dans un fichier temporaire puis renommage : Spark ne lit jamais
         # un fichier à moitié écrit.
         partial = target.with_name(f".{target.name}.partial")

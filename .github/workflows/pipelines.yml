@@ -1,0 +1,74 @@
+# Jobs VENTURI et publication de la carte sur GitHub Pages (ADR 0016).
+#
+# Toutes les heures : récupère la supervision sur le stockage objet, lance les jobs
+# dus (`venturi-scheduler --once`), renvoie la supervision, puis exporte la carte et
+# la supervision en site statique publié sur https://juliendlt.github.io/venturi/.
+# Les tables Delta et la landing vivent sur Backblaze B2 (config/platform.ci.yaml).
+name: Pipelines et carte
+
+on:
+  schedule:
+    - cron: "17 * * * *"         # hors de l'heure pile, où GitHub retarde le plus les crons
+  workflow_dispatch:
+  push:
+    branches: [master]
+
+# Une seule exécution à la fois : deux runs écriraient les mêmes tables et la même base.
+concurrency:
+  group: pipelines
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  pipelines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      VENTURI_PLATFORM: config/platform.ci.yaml
+      AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+      # Spark (s3a) et boto3 : sommes de contrôle seulement quand l'API S3 les exige.
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      # Jars Delta et hadoop-aws téléchargés par Spark au premier lancement.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.ivy2.5.2
+          key: ivy-${{ hashFiles('uv.lock') }}
+      - run: uv sync --locked
+
+      - name: Récupère la supervision
+        run: uv run venturi-state pull
+      - name: Lance les jobs dus
+        id: jobs
+        run: uv run venturi-scheduler --once
+      # La suite tourne même si un job a échoué : l'échec est visible dans la supervision.
+      - name: Renvoie la supervision
+        if: ${{ !cancelled() }}
+        run: uv run venturi-state push
+      - name: Exporte la carte et la supervision
+        if: ${{ !cancelled() }}
+        run: uv run venturi-export _site
+      - uses: actions/upload-pages-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          path: _site
+      - id: deploy
+        if: ${{ !cancelled() }}
+        uses: actions/deploy-pages@v5

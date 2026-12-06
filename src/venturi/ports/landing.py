@@ -19,6 +19,10 @@ class LandingStore(Protocol):
         """Dépose `content` dans le dossier `file_path` de `landing.yaml`, sous un nom horodaté."""
         ...
 
+    def put(self, file_path: str, name: str, content: bytes) -> LandedFile:
+        """Dépose `content` dans le dossier `file_path` sous le nom `name` (fichiers versionnés)."""
+        ...
+
     def list_files(self, file_path: str) -> list[LandedFile]:
         """Fichiers du dossier, du plus récent au plus ancien."""
         ...

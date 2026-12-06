@@ -1,0 +1,40 @@
+# Plateforme de la CI GitHub Actions (ADR 0016), choisie par VENTURI_PLATFORM.
+#
+# Chaque exécution démarre sur une machine vierge : les tables Delta, la landing et
+# la base de supervision vivent sur un stockage objet compatible S3 (Backblaze B2).
+# Les clés d'accès viennent des secrets du dépôt (AWS_ACCESS_KEY_ID,
+# AWS_SECRET_ACCESS_KEY), jamais de ce fichier.
+
+monitoring:
+  adapter: sqlite
+  path: data/monitoring/venturi.db
+  retention_days: 30
+  backup: s3                           # venturi-state pull avant les jobs, push après
+
+http:
+  timeout_seconds: 30
+  retries: 3
+  backoff_seconds: 5
+  user_agent: venturi-data-prep (projet open data)
+
+storage:
+  lake: s3                             # tables Delta sous s3a://<bucket>/<prefix>/
+  landing: s3                          # fichiers bruts sous <prefix>/data/raw/
+  table_reader: deltalake
+  s3:
+    bucket: venturi-lake               # nom du bucket B2 (unique chez Backblaze)
+    prefix: venturi
+    endpoint: https://s3.eu-central-003.backblazeb2.com
+    region: eu-central-003
+
+server:
+  host: 127.0.0.1
+  port: 8050
+  refresh_seconds: 0
+
+scheduler:
+  poll_seconds: 30
+  job_timeout_minutes: 45
+  # Le cron de GitHub Actions part souvent avec plusieurs minutes de retard : un job
+  # horaire est relancé dès 45 min après le précédent, sinon il sauterait un tour.
+  grace_minutes: 15
