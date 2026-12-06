@@ -43,7 +43,7 @@ production du cadrage.
 | US-14 | Intégrer la réanalyse ERA5 comme vent de référence | Ingénieur performance | Could (plus tard) | À faire | BF-01, BF-09, RG-05 |
 | US-15 | Valoriser les pertes au prix spot ENTSO-E | Asset manager | Could (plus tard) | À faire | BF-02, BF-06, RG-04 |
 
-| US-16 | Navigation par niveaux au clic : régions → départements → parcs → éoliennes | Recruteur, asset manager, ingénieur performance | Must | Livrée | – (prolonge US-01, US-02, US-03, US-09) |
+| US-16 | Navigation par niveaux au clic : régions → départements → parcs → éoliennes | Recruteur, asset manager, ingénieur performance | Must | Recettée | – (prolonge US-01, US-02, US-03, US-09) |
 
 US-13 à US-15 sont la cible du cadrage ; elles sont repoussées parce qu'elles exigent
 une inscription (ERA5, ENTSO-E) ou un volume lourd (SCADA), pas parce qu'elles valent
@@ -191,6 +191,7 @@ Couches existantes
 - [ ] Les chiffres du centre proviennent de gold.agg_wind_turbine_region et agg_wind_turbine_department (pas de recalcul côté navigateur) ; la somme des départements d'une région égale le total région.
 
 Recette du 2026-12-05 : seconde recette sans non-conformité, 4 points à vérifier en navigateur, voir `docs/recette/US-16.md`.
+Vérification en navigateur par le propriétaire du produit le 2026-12-06 : conforme, story « Recettée ».
 
 ## Décision PO
 
