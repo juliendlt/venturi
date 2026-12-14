@@ -1,12 +1,9 @@
 """Lanceur de jobs, sans Spark : les faux pipelines n'accèdent jamais à `context.spark`."""
 
-from pathlib import Path
-
-from venturi.config import load_landing, load_tables
 from venturi.core.run import redact
-from venturi.core.runner import Runtime, run_job
+from venturi.monitoring.base import RunStatus
 from venturi.pipeline.base import Pipeline
-from venturi.ports.monitoring import RunStatus
+from venturi.runners.base import Runner
 
 
 class NoSpark:
@@ -42,15 +39,27 @@ class Downstream(Pipeline):
         raise AssertionError("ne doit pas être lancé")
 
 
-def _runtime(store) -> Runtime:
-    return Runtime(
-        tables=load_tables(), landing=load_landing(), project_root=Path("."),
-        run_store=store, source_client=None, landing_store=None, spark=NoSpark(),
-    )
+class FakeRunner(Runner):
+    """Runner sans Spark, sans landing ni lecteur de tables."""
+
+    name = "test"
+    landing_store = None
+    table_reader = None
+
+    def table_location(self, table_path: str) -> str:
+        return table_path
+
+
+def _runner(store) -> FakeRunner:
+    runner = FakeRunner()
+    runner.spark = NoSpark()
+    runner.run_store = store
+    runner.source_client = None
+    return runner
 
 
 def test_job_stops_after_failure_and_marks_followers_skipped(store):
-    assert run_job(_runtime(store), "test", [Writes, Fails, Downstream]) is False
+    assert _runner(store).run_job("test", [Writes, Fails, Downstream]) is False
 
     latest = store.latest_by_pipeline()
     assert latest["bronze.fake"].status == RunStatus.SUCCESS
@@ -64,7 +73,7 @@ def test_job_stops_after_failure_and_marks_followers_skipped(store):
 
 
 def test_logs_are_recorded_with_secrets_masked(store):
-    run_job(_runtime(store), "test", [Writes])
+    _runner(store).run_job("test", [Writes])
     run = store.latest_by_pipeline()["bronze.fake"]
     messages = [entry.message for entry in store.logs(run.run_id)]
     assert "token=*** dans un message" in messages
@@ -72,7 +81,7 @@ def test_logs_are_recorded_with_secrets_masked(store):
 
 
 def test_failed_run_logs_contain_traceback(store):
-    run_job(_runtime(store), "test", [Fails])
+    _runner(store).run_job("test", [Fails])
     run = store.latest_by_pipeline()["silver.fake"]
     assert any("Traceback" in entry.message for entry in store.logs(run.run_id))
 
@@ -97,4 +106,4 @@ class BrokenStore:
 
 
 def test_monitoring_failure_never_fails_the_pipeline():
-    assert run_job(_runtime(BrokenStore()), "test", [Writes]) is True
+    assert _runner(BrokenStore()).run_job("test", [Writes]) is True

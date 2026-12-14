@@ -7,12 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from venturi.adapters.local_landing import LocalLandingStore
 from venturi.config import load_landing, load_tables
 from venturi.core.context import Context
 from venturi.core.run import RunRecorder
+from venturi.landing.local import LocalLandingStore
 from venturi.pipeline.landing.department_weather import to_json_lines
-from venturi.pipeline.landing.eco2mix_regional import LandingEco2mixRegional, count_csv_rows
+from venturi.pipeline.landing.eco2mix_regional import (
+    LandingEco2mixRegional,
+    count_csv_rows,
+)
 
 Location = namedtuple("Location", "department_code latitude longitude")
 

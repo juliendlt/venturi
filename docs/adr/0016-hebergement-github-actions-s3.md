@@ -1,6 +1,6 @@
 # 0016 – Hébergement : GitHub Actions, stockage objet S3 (Backblaze B2) et GitHub Pages
 
-- **Statut** : Proposée
+- **Statut** : Proposée ; plateforme (`platform.ci.yaml`, `VENTURI_PLATFORM`, `venturi-state`) remplacée par `GithubRunner` ([0017](0017-runners-par-plateforme.md))
 - **Date** : 2026-12-06
 
 ## Contexte

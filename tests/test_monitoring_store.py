@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from venturi.ports.monitoring import LogEntry, Run, RunOutput, RunStatus
+from venturi.monitoring.base import LogEntry, Run, RunOutput, RunStatus
 
 T0 = datetime(2026, 12, 5, 10, 0, tzinfo=UTC)
 

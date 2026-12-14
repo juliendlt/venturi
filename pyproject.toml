@@ -18,7 +18,6 @@ dependencies = [
 venturi = "venturi.main:main"
 venturi-map = "venturi.app.server:main"
 venturi-scheduler = "venturi.scheduler:main"
-venturi-state = "venturi.state:main"
 venturi-export = "venturi.app.export:main"
 
 [build-system]

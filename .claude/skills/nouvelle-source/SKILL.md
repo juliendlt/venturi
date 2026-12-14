@@ -25,7 +25,7 @@ Chaque étape s'appuie sur la config ; aucune URL, aucun chemin ni nom de table 
   <cle>:
     file_path: data/raw/<source>/<cle>/
     extract:                 # absent pour un fichier versionné dans data/raw
-      adapter: http          # adaptateur de src/venturi/adapters/ (ADR 0013)
+      adapter: http          # implémentation de src/venturi/source/ (ADR 0017)
       url: https://...
       params: {...}          # paramètres fixes de la requête
       file_extension: csv
@@ -69,7 +69,7 @@ gauche puis un `select`).
 
 ## 6. Documenter et vérifier
 
-- ADR si une décision structurante est prise (nouveau format, nouvel adaptateur).
+- ADR si une décision structurante est prise (nouveau format, nouvelle implémentation).
 - `uv run pytest` : les tests de config vérifient que chaque job ne cite que des
   pipelines enregistrés et que chaque table citée existe.
 - Donner à l'utilisateur la commande `uv run venturi --job <job>` puis

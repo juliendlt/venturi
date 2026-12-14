@@ -11,8 +11,8 @@ from .model.table_model import TablesModel
 if TYPE_CHECKING:
     from pyspark.sql import SparkSession
 
-    from ..ports.landing import LandingStore
-    from ..ports.source import SourceClient
+    from ..landing.base import LandingStore
+    from ..source.base import SourceClient
     from .run import RunRecorder
     from .spark import SparkProvider
 
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 class Context:
     """Tout ce dont un pipeline a besoin pour s'exécuter. Créé par le lanceur.
 
-    Les adaptateurs (`source_client`, `landing_store`) sont choisis par la config ;
+    Les adaptateurs (`source_client`, `landing_store`) sont choisis par le runner de la plateforme ;
     le pipeline ne connaît que leur port.
     """
 

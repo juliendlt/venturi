@@ -5,12 +5,11 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from contextlib import nullcontext
 
-from .bootstrap import build_landing_store, build_run_store, build_source_client
-from .config import PROJECT_ROOT, load_jobs, load_landing, load_platform, load_tables
-from .core.runner import Runtime, run_job, run_pipeline
-from .core.spark import SparkProvider
+from .config import load_jobs
 from .pipeline.registry import PIPELINES
+from .runners import RUNNERS, add_env_argument
 
 logger = logging.getLogger("venturi.main")
 
@@ -23,6 +22,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     target.add_argument("--job", choices=sorted(name for name, _ in jobs.items()), help="job de config/jobs.yaml à lancer")
     target.add_argument("--all", action="store_true", help="lance tous les jobs, dans l'ordre de config/jobs.yaml")
     target.add_argument("--list", action="store_true", help="affiche les pipelines et les jobs disponibles")
+    add_env_argument(parser)
+    parser.add_argument(
+        "--no-sync", action="store_true",
+        help="ne récupère ni ne renvoie la supervision (job lancé par le planificateur, qui s'en charge)",
+    )
     parser.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
     args = parser.parse_args(argv)
     if not (args.list or args.all or args.job or args.pipeline):
@@ -38,19 +42,6 @@ def print_catalog() -> None:
     for name, job in load_jobs().items():
         every = f"toutes les {job.every_minutes} min" if job.every_minutes else "manuel"
         print(f"  {name:<32}{job.description} ({len(job.pipelines)} pipelines, {every})")
-
-
-def build_runtime(app_name: str) -> Runtime:
-    platform = load_platform()
-    return Runtime(
-        tables=load_tables(),
-        landing=load_landing(),
-        project_root=PROJECT_ROOT,
-        run_store=build_run_store(platform, PROJECT_ROOT),
-        source_client=build_source_client(platform),
-        landing_store=build_landing_store(platform, PROJECT_ROOT),
-        spark=SparkProvider(app_name),
-    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -76,20 +67,21 @@ def main(argv: list[str] | None = None) -> None:
         logger.error("config/jobs.yaml cite des pipelines inconnus du registre : %s", ", ".join(unknown))
         sys.exit(2)
 
-    runtime = build_runtime(f"venturi-{args.job or args.pipeline or 'all'}")
+    runner = RUNNERS[args.env](f"venturi-{args.job or args.pipeline or 'all'}")
     succeeded = True
-    try:
-        for job, names in selected:
-            pipelines = [PIPELINES[name] for name in names]
-            if job is None:
-                ok = run_pipeline(runtime, pipelines[0])
-            else:
-                logger.info("Début du job %s (%d pipelines)", job, len(pipelines))
-                ok = run_job(runtime, job, pipelines)
-                logger.log(logging.INFO if ok else logging.ERROR, "Fin du job %s : %s", job, "succès" if ok else "échec")
-            succeeded = succeeded and ok
-    finally:
-        runtime.spark.stop()
+    with nullcontext() if args.no_sync else runner.monitoring_session():
+        try:
+            for job, names in selected:
+                pipelines = [PIPELINES[name] for name in names]
+                if job is None:
+                    ok = runner.run_pipeline(pipelines[0])
+                else:
+                    logger.info("Début du job %s (%d pipelines)", job, len(pipelines))
+                    ok = runner.run_job(job, pipelines)
+                    logger.log(logging.INFO if ok else logging.ERROR, "Fin du job %s : %s", job, "succès" if ok else "échec")
+                succeeded = succeeded and ok
+        finally:
+            runner.spark.stop()
     if not succeeded:
         sys.exit(1)
 

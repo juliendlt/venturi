@@ -4,7 +4,6 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 from ..spark import on_databricks
-from ..storage import spark_table_path
 from .options import CsvReadOptions, DeltaReadOptions, JsonReadOptions, Options
 
 if TYPE_CHECKING:
@@ -100,4 +99,4 @@ def read_table(spark: SparkSession, table: TableModel) -> DataFrame:
     """
     if on_databricks():
         return DeltaReader(spark, table.full_table_name).read()
-    return DeltaReader(spark, table.full_table_name, table_path=spark_table_path(table)).read()
+    return DeltaReader(spark, table.full_table_name, table_path=table.table_path).read()

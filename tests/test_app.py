@@ -7,8 +7,8 @@ from datetime import UTC, datetime
 from venturi.app.monitoring import MonitoringService
 from venturi.app.server import DatasetCache
 from venturi.config import load_jobs, load_landing, load_tables
-from venturi.ports.monitoring import Run, RunStatus
-from venturi.ports.tables import TableInfo
+from venturi.monitoring.base import Run, RunStatus
+from venturi.tables.base import TableInfo
 
 
 class FakeReader:

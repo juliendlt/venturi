@@ -14,13 +14,13 @@ from typing import TYPE_CHECKING, Any
 from deltalake import DeltaTable
 from deltalake.exceptions import TableNotFoundError
 
-from ..ports.tables import TableInfo
+from .base import TableInfo, TableReader
 
 if TYPE_CHECKING:
     from ..core.model.table_model import TableModel
 
 
-class DeltaLakeTableReader:
+class DeltaLakeTableReader(TableReader):
     def __init__(self, root: Path | str, storage_options: dict[str, str] | None = None):
         """root : dossier local, ou URI `s3://bucket/préfixe` avec ses `storage_options`."""
         self.root = root

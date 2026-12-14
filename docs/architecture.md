@@ -6,7 +6,7 @@ besoin métier est dans la [note de cadrage](projet_VENTURI_cadrage.md).
 
 1. [Vue d'ensemble](#1-vue-densemble)
 2. [Hébergement en ligne](#2-hébergement-en-ligne)
-3. [Ports et adaptateurs](#3-ports-et-adaptateurs)
+3. [Runners et interfaces](#3-runners-et-interfaces)
 4. [Lignage des données](#4-lignage-des-données)
 5. [Déroulé d'un job](#5-déroulé-dun-job)
 6. [Utilisation des données](#6-utilisation-des-données)
@@ -15,8 +15,9 @@ besoin métier est dans la [note de cadrage](projet_VENTURI_cadrage.md).
 
 ## 1. Vue d'ensemble
 
-Le même code tourne de deux façons, choisies par la configuration de la plateforme
-(`config/platform.yaml` ou `config/platform.ci.yaml`) :
+Le même code tourne de deux façons, choisies par l'argument `--env` des commandes
+(runners `LocalRunner` et `GithubRunner` de `src/venturi/runners/`,
+[ADR 0017](adr/0017-runners-par-plateforme.md)) :
 
 - **en ligne** (https://juliendlt.github.io/venturi/) : les jobs tournent toutes les
   heures dans GitHub Actions, les données sont sur un stockage objet S3 (Backblaze
@@ -71,7 +72,6 @@ flowchart LR
 | Lanceur | `venturi --job <nom>`, `--all`, `<pipeline>` | Exécute les pipelines d'un job dans l'ordre, avec une seule session Spark, et trace chaque exécution. |
 | Application | `venturi-map` | Sert la page Leaflet et l'API JSON ; lit les tables gold avec `deltalake`, sans JVM. |
 | Export statique | `venturi-export <dossier>` | Écrit la page et chaque réponse de l'API en fichiers, pour un hébergement statique. |
-| Supervision distante | `venturi-state pull\|push` | Copie la base de supervision depuis ou vers le stockage objet (CI). |
 
 L'application ne démarre jamais Spark : elle relit une table gold seulement quand sa
 version Delta change, et garde la réponse précédente si la relecture échoue.
@@ -100,11 +100,9 @@ flowchart TB
 
     subgraph RUNNER["Runner GitHub Actions : machine vierge à chaque run"]
         direction LR
-        PULL["1. venturi-state pull"]:::gh
-        SCHED["2. venturi-scheduler --once<br/>jobs dus, Spark local + Delta<br/>hadoop-aws (s3a)"]:::gh
-        PUSH["3. venturi-state push"]:::gh
-        EXPORT["4. venturi-export _site"]:::gh
-        PULL --> SCHED --> PUSH --> EXPORT
+        SCHED["1. venturi-scheduler --once --env github<br/>récupère la supervision, jobs dus,<br/>Spark local + Delta, hadoop-aws (s3a),<br/>renvoie la supervision"]:::gh
+        EXPORT["2. venturi-export _site --env github"]:::gh
+        SCHED --> EXPORT
     end
 
     subgraph EXT["Sources externes"]
@@ -127,10 +125,9 @@ flowchart TB
 
     REPO --> RUNNER
     RTE & OM -- "HTTP" --> SCHED
-    MON -- "téléchargée" --> PULL
+    MON <-- "téléchargée, puis renvoyée" --> SCHED
     SCHED -- "dépose, lit<br/>(versioned_files : OREOL, contours)" --> RAW
     SCHED -- "écrit, lit (s3a://)" --> LAKE
-    PUSH -- "copie cohérente" --> MON
     LAKE -- "deltalake (s3://)" --> EXPORT
     EXPORT -- "upload-pages-artifact<br/>deploy-pages" --> PAGES
     PAGES --> PORTFOLIO
@@ -138,13 +135,13 @@ flowchart TB
 
 Ce qui change par rapport à une VM :
 
-| Sujet | VM ou poste (`platform.yaml`) | En ligne (`platform.ci.yaml`) |
+| Sujet | VM ou poste (`--env local`) | En ligne (`--env github`) |
 |---|---|---|
 | Lancement des jobs | `venturi-scheduler`, service permanent | `venturi-scheduler --once`, chaque heure (cron `17 * * * *`), une exécution à la fois (`concurrency`) |
-| Tables Delta | `data/` sous le projet | `s3a://venturi-lake/venturi/data/…`, emplacement résolu par `core/storage.py` |
+| Tables Delta | `data/` sous le projet | `s3a://venturi-lake/venturi/data/…`, emplacement résolu par le runner (`context.tables`) |
 | Landing | `LocalLandingStore`, `data/raw` | `S3LandingStore` ; `landing.versioned_files` y copie OREOL et les contours |
-| Supervision | `data/monitoring/venturi.db` sur le disque | même base, récupérée avant les jobs et renvoyée après (`monitoring.backup: s3`) |
-| Retard du déclencheur | – | `scheduler.grace_minutes: 15` : un job horaire part dès 45 min après le précédent |
+| Supervision | `data/monitoring/venturi.db` sur le disque | même base, récupérée avant les jobs et renvoyée après (`GithubRunner.monitoring_session`) |
+| Retard du déclencheur | – | `GithubRunner.grace_minutes = 15` : un job horaire part dès 45 min après le précédent |
 | Application | `venturi-map`, serveur HTTP et API à jour en continu | site statique : instantané publié à la fin de chaque run |
 | Clés d'accès | – | secrets du dépôt, exposés en variables d'environnement, jamais dans la config |
 
@@ -156,56 +153,47 @@ pipeline et le détail (logs) de chaque run cité.
 
 Un second workflow, `ci.yml`, lance les tests à chaque pull request.
 
-## 3. Ports et adaptateurs
+## 3. Runners et interfaces
 
-Les pipelines et l'application ne dépendent que d'interfaces (`ports/`). Les
-implémentations (`adapters/`) sont choisies dans `config/platform.yaml` et assemblées
-dans `bootstrap.py` ([ADR 0013](adr/0013-ports-et-adaptateurs.md)). Changer
-d'environnement, par exemple pour Databricks ou une base de supervision partagée,
-revient à écrire un adaptateur et à le choisir dans la config.
+Chaque frontière technique a une classe abstraite, rangée avec ses implémentations :
+`landing/`, `monitoring/`, `source/`, `tables/` (`base.py` + une implémentation par
+technologie). Un **runner** par plateforme d'exécution choisit les implémentations,
+porte les réglages techniques et exécute les pipelines
+([ADR 0017](adr/0017-runners-par-plateforme.md)). Il est choisi par `--env` ; les
+pipelines ne voient que le `Context` et les interfaces. Une nouvelle plateforme
+(Databricks) est un nouveau runner.
 
 ```mermaid
 flowchart TB
-    subgraph CORE["Cœur : sans dépendance technique"]
-        PIPE["Pipelines<br/>landing · bronze · silver · gold"]
-        APP["Application<br/>datasets, supervision"]
-        RUNNER["core/runner.py<br/>construit le Context"]
+    subgraph RUNNERS["runners/ (choisi par --env)"]
+        BASE["Runner (ABC)<br/>run_pipeline · run_job · Context<br/>réglages HTTP, supervision, serveur, planificateur"]
+        LOCAL["LocalRunner<br/>disque du projet"]
+        GH["GithubRunner<br/>stockage objet S3 (B2)<br/>récupère puis renvoie la supervision"]
+        LOCAL -. hérite .-> BASE
+        GH -. hérite .-> BASE
     end
 
-    subgraph PORTS["ports/ (typing.Protocol)"]
-        P1["SourceClient<br/>fetch(url, params)"]
-        P2["LandingStore<br/>save · put · list_files · read · purge"]
-        P3["RunStore<br/>start · finish · add_log · add_output"]
-        P4["TableReader<br/>info (version) · read"]
+    subgraph ITF["Interfaces (base.py) et implémentations"]
+        P1["source/ : SourceClient<br/>HttpSourceClient"]
+        P2["landing/ : LandingStore<br/>LocalLandingStore · S3LandingStore"]
+        P3["monitoring/ : RunStore<br/>SqliteRunStore"]
+        P4["tables/ : TableReader<br/>DeltaLakeTableReader"]
     end
 
-    subgraph ADAPTERS["adapters/ (choisis par platform.yaml)"]
-        A1["HttpSourceClient<br/>urllib, reprises, délai"]
-        A2["LocalLandingStore<br/>data/raw, fichiers horodatés"]
-        A5["S3LandingStore<br/>stockage objet S3 (B2)"]
-        A3["SqliteRunStore<br/>SQLite en mode WAL"]
-        A4["DeltaLakeTableReader<br/>deltalake + datafusion<br/>disque local ou S3"]
-    end
+    PIPE["Pipelines<br/>landing · bronze · silver · gold"]
+    APP["Application, planificateur"]
 
-    BOOT["bootstrap.py<br/>assemble selon platform.yaml"]
-
-    RUNNER --> PIPE
+    BASE -- "Context" --> PIPE
     PIPE --> P1 & P2 & P3
-    APP --> P3 & P4 & P2
-    A1 -. implémente .-> P1
-    A2 -. implémente .-> P2
-    A5 -. implémente .-> P2
-    A3 -. implémente .-> P3
-    A4 -. implémente .-> P4
-    BOOT --> A1 & A2 & A3 & A4 & A5
-    BOOT --> RUNNER
+    APP -- "composants du runner" --> P2 & P3 & P4
+    LOCAL & GH -- "construit" --> P1 & P2 & P3 & P4
 ```
 
-Les lectures et écritures Spark ne passent pas par un port : elles sont centralisées
-dans `core/commons/reader.py` et `writer.py` (`read_table`, `write_table`,
-[ADR 0008](adr/0008-ecriture-des-tables-par-une-fonction.md)). C'est le seul endroit
-à adapter pour un autre service d'exécution. L'emplacement d'une table, chemin local
-ou URI `s3a://`, y est résolu par `core/storage.py` selon `storage.lake` ;
+Les lectures et écritures Spark ne passent pas par une interface : elles sont
+centralisées dans `core/commons/reader.py` et `writer.py` (`read_table`,
+`write_table`, [ADR 0008](adr/0008-ecriture-des-tables-par-une-fonction.md)). C'est
+le seul endroit à adapter pour un autre service d'exécution. L'emplacement d'une
+table, chemin local ou URI `s3a://`, est résolu par le runner dans `context.tables` ;
 `tables.yaml` ne donne qu'un chemin relatif.
 
 ## 4. Lignage des données
@@ -447,10 +435,12 @@ Le comportement se règle dans `config/`, sans toucher au code :
 | `tables.yaml` | Tables par zone : nom complet, chemin, version | Pipelines (`load_tables`), application |
 | `landing.yaml` | Jeux bruts : dossier, attribution, licence, fraîcheur, bloc `extract` (URL, paramètres, rétention) | Pipelines landing et bronze, application (`/api/sources.json`, fraîcheur) |
 | `jobs.yaml` | Jobs : pipelines dans l'ordre, fréquence | Lanceur, planificateur |
-| `platform.yaml` | Adaptateurs choisis, HTTP, supervision, serveur, planificateur | `bootstrap.py` |
-| `platform.ci.yaml` | Plateforme en ligne : tables, landing et supervision sur S3 (B2), marge du planificateur | `bootstrap.py`, choisi par `VENTURI_PLATFORM` |
 | `log4j2-spark.properties` | Journaux de la JVM Spark en local | `core/spark.py` |
 | `.github/workflows/` | `ci.yml` (tests), `pipelines.yml` (jobs horaires, publication sur Pages) | GitHub Actions |
+
+Les implémentations et réglages techniques (HTTP, supervision, serveur, planificateur,
+S3) ne sont pas dans `config/` : ils sont portés par le runner de chaque plateforme
+(`src/venturi/runners/`), choisi par `--env` ([ADR 0017](adr/0017-runners-par-plateforme.md)).
 
 Ajouter une source suit la skill `nouvelle-source` : déclarer le jeu dans
 `landing.yaml`, écrire les pipelines landing → gold, les enregistrer dans

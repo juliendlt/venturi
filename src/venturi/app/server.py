@@ -1,7 +1,7 @@
 """Carte interactive et supervision : `venturi-map` (ADR 0011, complété par 0013 et 0014).
 
-Le serveur lit les tables gold par le port `TableReader` (sans Spark) et la
-supervision par le port `RunStore`, choisis dans `config/platform.yaml`. Un jeu de
+Le serveur lit les tables gold par un `TableReader` (sans Spark) et la supervision
+par un `RunStore`, fournis par le runner de la plateforme (`--env`, ADR 0017). Un jeu de
 données est recalculé seulement quand la version d'une de ses tables change : la
 carte suit les jobs du planificateur sans redémarrage.
 """
@@ -23,9 +23,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from ..bootstrap import build_landing_store, build_run_store, build_table_reader
-from ..config import PROJECT_ROOT, load_jobs, load_landing, load_platform, load_tables
+from ..config import load_jobs, load_landing, load_tables
 from ..core.model.table_model import TableModel
+from ..runners import RUNNERS, Runner, add_env_argument
 from . import datasets
 from .monitoring import MonitoringService
 
@@ -120,14 +120,14 @@ class StaticDataset:
         return self._body
 
 
-def build_routes(refresh_seconds: int) -> tuple[dict[str, DatasetCache], MonitoringService]:
-    platform = load_platform()
+def build_routes(runner: Runner, refresh_seconds: int) -> tuple[dict[str, DatasetCache], MonitoringService]:
+    # Tables brutes de `tables.yaml` : le lecteur les résout sous sa propre racine.
     tables = load_tables()
     landing = load_landing()
-    reader = build_table_reader(platform, PROJECT_ROOT)
-    landing_store = build_landing_store(platform, PROJECT_ROOT)
+    reader = runner.table_reader
+    landing_store = runner.landing_store
     monitoring = MonitoringService(
-        store=build_run_store(platform, PROJECT_ROOT),
+        store=runner.run_store,
         reader=reader,
         landing_store=landing_store,
         tables=tables,
@@ -230,26 +230,31 @@ def build_handler(routes: dict[str, DatasetCache], monitoring: MonitoringService
 
 
 def main(argv: list[str] | None = None) -> None:
-    platform = load_platform()
     parser = argparse.ArgumentParser(prog="venturi-map", description="Carte interactive et supervision VENTURI.")
-    parser.add_argument("--host", default=platform.server.host)
-    parser.add_argument("--port", type=int, default=platform.server.port)
+    add_env_argument(parser)
+    parser.add_argument("--host", help="adresse d'écoute (défaut : celle du runner)")
+    parser.add_argument("--port", type=int, help="port (défaut : celui du runner)")
     parser.add_argument("--no-browser", action="store_true", help="n'ouvre pas le navigateur")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level="INFO", format="%(asctime)s %(levelname)s %(name)s - %(message)s")
-    routes, monitoring = build_routes(platform.server.refresh_seconds)
-    server = ThreadingHTTPServer((args.host, args.port), build_handler(routes, monitoring))
-    url = f"http://{'127.0.0.1' if args.host == '0.0.0.0' else args.host}:{args.port}/"
-    logger.info("Carte disponible sur %s (Ctrl+C pour arrêter)", url)
-    if not args.no_browser:
-        webbrowser.open(url)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        logger.info("Arrêt")
-    finally:
-        server.server_close()
+    runner = RUNNERS[args.env]("venturi-map")
+    host, port = args.host or runner.server_host, args.port or runner.server_port
+    # Lecture seule : sur une plateforme sans disque durable, la carte part d'une copie
+    # de la supervision, jamais renvoyée.
+    with runner.monitoring_session(push=False):
+        routes, monitoring = build_routes(runner, runner.refresh_seconds)
+        server = ThreadingHTTPServer((host, port), build_handler(routes, monitoring))
+        url = f"http://{'127.0.0.1' if host == '0.0.0.0' else host}:{port}/"
+        logger.info("Carte disponible sur %s (Ctrl+C pour arrêter)", url)
+        if not args.no_browser:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            logger.info("Arrêt")
+        finally:
+            server.server_close()
 
 
 if __name__ == "__main__":

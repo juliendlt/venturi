@@ -35,15 +35,17 @@ uv run venturi --all                           # lancer tous les jobs
 uv run venturi-scheduler                       # planificateur (service sur la VM)
 uv run venturi-map                             # carte et supervision
 uv run venturi-export _site                    # carte et supervision en site statique
-uv run venturi-state pull|push                 # supervision <-> stockage objet (CI)
 uv run pytest                                  # tests (sans Spark)
 ```
 
 `uv sync` installe le package `venturi` en mode éditable, avec les commandes
 `venturi` (`main.py`), `venturi-scheduler` (`scheduler.py`), `venturi-map`
-(`app/server.py`), `venturi-export` (`app/export.py`) et `venturi-state`
-(`state.py`). `VENTURI_PLATFORM` choisit un autre fichier que `config/platform.yaml`
-(`config/platform.ci.yaml` en CI). Spark 4 demande Java 17 ou 21. Les tests n'utilisent ni Spark
+(`app/server.py`) et `venturi-export` (`app/export.py`). Chaque commande accepte
+`--env local|github` (`local` par défaut, `github` en CI) : il choisit le runner de la
+plateforme (`runners/`, ADR 0017), qui fournit les implémentations et les réglages
+techniques. Avec `--env github`, la supervision est récupérée sur S3 au début et
+renvoyée à la fin (`venturi` et `venturi-scheduler` ; lecture seule pour la carte et
+l'export). Spark 4 demande Java 17 ou 21. Les tests n'utilisent ni Spark
 ni le réseau ; ceux des transformations Spark sont ignorés sans Java 17.
 
 ## Pipelines
@@ -54,12 +56,14 @@ ni le réseau ; ceux des transformations Spark sont ignorés sans Java 17.
   `src/venturi/pipeline/registry.py`. Pas de chargement par réflexion.
 - Un pipeline ne crée ni session Spark, ni logger, ni client : il reçoit un
   `Context` (`spark`, `tables`, `landing`, `logger`, `project_root`, `run`,
-  `source_client`, `landing_store`) construit par le lanceur (`core/runner.py`).
+  `source_client`, `landing_store`) construit par le runner (`runners/base.py`).
 - Chaque écriture se déclare à la supervision :
   `context.run.output(table.full_table_name, write_table(df, table, mode))`.
-- Ports et adaptateurs (ADR 0013) : les interfaces dans `ports/`, les
-  implémentations dans `adapters/`, choisies par `config/platform.yaml` et
-  assemblées dans `bootstrap.py`. Un pipeline n'importe jamais `adapters/`.
+- Interfaces et runners (ADR 0017) : chaque frontière technique (`landing/`,
+  `monitoring/`, `source/`, `tables/`) a une classe abstraite dans `base.py` et ses
+  implémentations à côté. Un runner par plateforme (`runners/local.py`,
+  `runners/github.py`) les choisit et porte les réglages. Un pipeline n'importe que
+  les `*/base.py`, jamais `runners/` ni une implémentation.
 - Les lectures et écritures passent par `core/commons/reader.py` et `writer.py`,
   avec les options typées de `core/commons/options.py`. Une table de `tables.yaml`
   s'écrit avec `write_table(df, table, mode)` (ADR 0008).
@@ -86,23 +90,21 @@ ni le réseau ; ceux des transformations Spark sont ignorés sans Java 17.
 config/tables.yaml          déclaration des tables, par zone
 config/landing.yaml         fichiers bruts et extraction des sources, par source
 config/jobs.yaml            jobs : enchaînements de pipelines et fréquence
-config/platform.yaml        adaptateurs choisis, supervision, serveur, planificateur
-config/platform.ci.yaml     plateforme de la CI : tables, landing et supervision sur S3
 .github/workflows/          tests, et jobs horaires + publication GitHub Pages (ADR 0016)
 data/raw/                   fichiers bruts, versionnés
 data/{bronze,silver,gold}/  sorties des pipelines, non versionnées
 docs/                       note de cadrage et ADR (docs/adr/)
 src/venturi/main.py         point d'entrée : pipeline, job ou tous les jobs
 src/venturi/scheduler.py    planificateur des jobs (venturi-scheduler)
-src/venturi/bootstrap.py    composition : adaptateurs choisis par la config
-src/venturi/ports/          interfaces vers les systèmes externes (ADR 0013)
-src/venturi/adapters/       implémentations : HTTP, landing locale ou S3, SQLite, deltalake
-src/venturi/core/runner.py  exécution des pipelines et des jobs, trace en supervision
+src/venturi/runners/        un runner par plateforme (local, github) : exécution, Context, réglages
+src/venturi/landing/        dépôt des fichiers bruts : base (ABC), local, s3
+src/venturi/monitoring/     supervision des runs : base (ABC), sqlite
+src/venturi/source/         extraction des sources : base (ABC), http
+src/venturi/tables/         lecture des tables sans Spark : base (ABC), deltalake
+src/venturi/s3.py           réglages et client du stockage objet S3
 src/venturi/config.py       load_tables() : charge et valide tables.yaml
 src/venturi/core/context.py Context transmis aux pipelines
-src/venturi/core/spark.py   création de la session Spark (s3a si storage.lake vaut s3)
-src/venturi/core/storage.py emplacement des tables : disque local ou s3a://
-src/venturi/state.py        copie de la base de supervision sur S3 (venturi-state)
+src/venturi/core/spark.py   création de la session Spark (s3a si le lac est sur S3)
 src/venturi/core/commons/   readers, writers et options Spark
 src/venturi/core/model/     modèles pydantic (TableModel, TablesModel)
 src/venturi/schema/         schémas StructType par zone, sous la clé de tables.yaml

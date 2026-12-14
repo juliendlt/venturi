@@ -1,6 +1,6 @@
 # 0013 – Ports et adaptateurs pour les systèmes externes
 
-- **Statut** : Proposée
+- **Statut** : Remplacée par [0017](0017-runners-par-plateforme.md)
 - **Date** : 2026-12-05
 
 ## Contexte

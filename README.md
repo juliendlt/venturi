@@ -73,12 +73,13 @@ sous leur nom complet (`venturi.bronze.wind_farm`, …).
 Vue détaillée, avec diagrammes de l'architecture, du lignage des données et de leur
 utilisation : [docs/architecture.md](docs/architecture.md).
 
-Ports et adaptateurs ([ADR 0013](docs/adr/0013-ports-et-adaptateurs.md)) : les
-pipelines ne connaissent que des interfaces (`src/venturi/ports/`) ; les
-implémentations (`src/venturi/adapters/`) sont choisies dans
-`config/platform.yaml`.
+Runners et interfaces ([ADR 0017](docs/adr/0017-runners-par-plateforme.md)) : chaque
+frontière technique a une classe abstraite rangée avec ses implémentations
+(`landing/`, `monitoring/`, `source/`, `tables/`). Un runner par plateforme
+(`src/venturi/runners/`), choisi par l'argument `--env local|github` de chaque
+commande, les assemble et exécute les pipelines.
 
-| Port | Rôle | Adaptateur sur la VM |
+| Interface | Rôle | Implémentation sur la VM |
 |---|---|---|
 | `SourceClient` | Extraire une source externe | HTTP (urllib, nouvelles tentatives) |
 | `LandingStore` | Déposer les fichiers bruts | Disque local, `data/raw/` |
@@ -86,29 +87,29 @@ implémentations (`src/venturi/adapters/`) sont choisies dans
 | `TableReader` | Lecture des tables par l'application | `deltalake` (delta-rs) |
 
 Toute la configuration est dans `config/` : tables (`tables.yaml`), fichiers et
-sources (`landing.yaml`), jobs et fréquences (`jobs.yaml`), adaptateurs, serveur et
-planificateur (`platform.yaml`).
+sources (`landing.yaml`), jobs et fréquences (`jobs.yaml`). Les implémentations, le
+serveur et le planificateur sont réglés par le runner de chaque plateforme
+(`src/venturi/runners/`).
 
 ## Publier avec GitHub Actions
 
 La carte publiée (https://juliendlt.github.io/venturi/) est produite par le workflow
 `.github/workflows/pipelines.yml`, toutes les heures (ADR 0016) :
 
-1. `venturi-state pull` récupère la base de supervision sur le stockage objet ;
-2. `venturi-scheduler --once` lance les jobs dus ;
-3. `venturi-state push` renvoie la base ;
-4. `venturi-export _site` écrit la carte et la supervision en site statique, publié
+1. `venturi-scheduler --once --env github` récupère la base de supervision sur le
+   stockage objet, lance les jobs dus, puis renvoie la base ;
+2. `venturi-export _site --env github` écrit la carte et la supervision en site statique, publié
    sur GitHub Pages.
 
 Les tables Delta, la landing et la supervision sont sur Backblaze B2, par son API
-compatible S3 (`config/platform.ci.yaml`, choisi par `VENTURI_PLATFORM`).
+compatible S3 (`GithubRunner`, choisi par `--env github`).
 
 Mise en place, une fois :
 
 1. Créer un compte [Backblaze B2](https://www.backblaze.com/cloud-storage), puis un
    bucket privé. Reporter son nom, sa région et son endpoint S3 (affichés sur la
-   page du bucket, par exemple `s3.eu-central-003.backblazeb2.com`) dans le bloc
-   `storage.s3` de `config/platform.ci.yaml`.
+   page du bucket, par exemple `s3.eu-central-003.backblazeb2.com`) dans le
+   `S3Settings` de `GithubRunner` (`src/venturi/runners/github.py`).
 2. Créer une *Application Key* limitée à ce bucket, en lecture et écriture.
 3. Dans le dépôt GitHub, *Settings → Secrets and variables → Actions*, ajouter
    `B2_KEY_ID` (keyID) et `B2_APPLICATION_KEY` (applicationKey).
@@ -118,9 +119,9 @@ Mise en place, une fois :
 Pour tester la même plateforme depuis un poste :
 
 ```bash
-export VENTURI_PLATFORM=config/platform.ci.yaml AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
-uv run venturi --job oreol
-uv run venturi-export _site && python -m http.server -d _site 8000
+export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
+uv run venturi --job oreol --env github
+uv run venturi-export _site --env github && python -m http.server -d _site 8000
 ```
 
 GitHub désactive les workflows planifiés après 60 jours sans activité sur le
@@ -156,16 +157,16 @@ journalctl -u venturi-scheduler -f      # suivre le planificateur
 config/tables.yaml     tables du projet, par zone
 config/landing.yaml    fichiers bruts et extraction des sources, par source
 config/jobs.yaml       jobs : enchaînements de pipelines et fréquence
-config/platform.yaml   adaptateurs, supervision, serveur, planificateur
 deploy/                services systemd pour la VM
 data/raw/              fichiers bruts (versionnés)
 docs/adr/              décisions d'architecture
 src/venturi/
   main.py              point d'entrée de la commande venturi
   scheduler.py         planificateur (commande venturi-scheduler)
-  bootstrap.py         assemblage des adaptateurs choisis par la config
-  ports/               interfaces vers les systèmes externes
-  adapters/            implémentations : HTTP, landing locale, SQLite, deltalake
+  runners/             un runner par plateforme (local, github)
+  landing/ monitoring/ source/ tables/
+                       interfaces (base.py) et leurs implémentations
+  s3.py                stockage objet S3
   app/                 carte et supervision (commande venturi-map)
   core/                session Spark, contexte, lanceur, readers et writers, modèles
   schema/              schémas Spark déclarés, par zone
