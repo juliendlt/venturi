@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from venturi.adapters.sqlite_run_store import SqliteRunStore
+from venturi.monitoring.sqlite import SqliteRunStore
 
 
 @pytest.fixture

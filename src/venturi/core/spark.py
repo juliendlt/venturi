@@ -9,6 +9,8 @@ from venturi.config import PROJECT_ROOT
 if TYPE_CHECKING:
     from pyspark.sql import SparkSession
 
+    from ..s3 import S3Settings
+
 LOG4J2_CONFIG = PROJECT_ROOT / "config" / "log4j2-spark.properties"
 
 
@@ -16,8 +18,9 @@ def on_databricks() -> bool:
     return "DATABRICKS_RUNTIME_VERSION" in os.environ
 
 
-def build_spark(app_name: str) -> SparkSession:
-    """Session Spark : celle de Databricks si elle existe, sinon Spark local avec Delta."""
+def build_spark(app_name: str, s3: S3Settings | None = None) -> SparkSession:
+    """Session Spark : celle de Databricks si elle existe, sinon Spark local avec Delta,
+    et l'accès `s3a://` au stockage objet `s3` s'il est donné."""
     from pyspark.sql import SparkSession
 
     if on_databricks():
@@ -46,13 +49,7 @@ def build_spark(app_name: str) -> SparkSession:
         # Niveaux de journaux de la JVM, appliqués dès son démarrage.
         .config("spark.driver.extraJavaOptions", f"-Dlog4j2.configurationFile={LOG4J2_CONFIG.as_uri()}")
     )
-    return configure_spark_with_delta_pip(_with_s3(builder), extra_packages=_s3_packages()).getOrCreate()
-
-
-def _uses_s3() -> bool:
-    from .storage import storage
-
-    return "s3" in (storage().lake, storage().landing)
+    return configure_spark_with_delta_pip(_with_s3(builder, s3), extra_packages=_s3_packages(s3)).getOrCreate()
 
 
 def _hadoop_version() -> str:
@@ -64,19 +61,16 @@ def _hadoop_version() -> str:
     return api.stem.removeprefix("hadoop-client-api-")
 
 
-def _s3_packages() -> list[str]:
-    return [f"org.apache.hadoop:hadoop-aws:{_hadoop_version()}"] if _uses_s3() else []
+def _s3_packages(s3: S3Settings | None) -> list[str]:
+    return [f"org.apache.hadoop:hadoop-aws:{_hadoop_version()}"] if s3 is not None else []
 
 
-def _with_s3(builder):
+def _with_s3(builder, s3: S3Settings | None):
     """Accès `s3a://` au stockage objet (ADR 0016). Les clés viennent des variables
     d'environnement AWS_ACCESS_KEY_ID et AWS_SECRET_ACCESS_KEY, lues par la chaîne
     d'authentification par défaut de S3A."""
-    if not _uses_s3():
+    if s3 is None:
         return builder
-    from .storage import storage
-
-    s3 = storage().s3
     builder = builder.config("spark.hadoop.fs.s3a.endpoint.region", s3.region)
     if s3.endpoint:
         # Stockage compatible S3 (Backblaze B2…) : adresse du service, chemins de style « path ».
@@ -94,13 +88,14 @@ class SparkProvider:
     démarrage de la JVM.
     """
 
-    def __init__(self, app_name: str):
+    def __init__(self, app_name: str, s3: S3Settings | None = None):
         self.app_name = app_name
+        self.s3 = s3
         self._session: SparkSession | None = None
 
     def get(self) -> SparkSession:
         if self._session is None:
-            self._session = build_spark(self.app_name)
+            self._session = build_spark(self.app_name, self.s3)
         return self._session
 
     def stop(self) -> None:

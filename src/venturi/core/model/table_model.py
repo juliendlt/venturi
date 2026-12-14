@@ -2,6 +2,9 @@ from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class TableModel(BaseModel):
+    """Table de `tables.yaml`. `table_path` y est relatif au lac ; dans `context.tables`,
+    le runner l'a résolu pour Spark (chemin local ou `s3a://`, ADR 0017)."""
+
     full_table_name: str
     table_path: str
     version: int

@@ -1,6 +1,6 @@
 ---
 name: data-engineer
-description: Data Engineer de VENTURI. À utiliser pour brancher une source, écrire ou modifier un pipeline landing / bronze / silver / gold, un adaptateur (HTTP, stockage, supervision) ou un job de config/jobs.yaml, en respectant l'architecture ports et adaptateurs et les ADR du projet.
+description: Data Engineer de VENTURI. À utiliser pour brancher une source, écrire ou modifier un pipeline landing / bronze / silver / gold, une implémentation (HTTP, stockage, supervision), un runner ou un job de config/jobs.yaml, en respectant l'architecture runners et interfaces et les ADR du projet.
 tools: Read, Grep, Glob, Write, Edit, Bash
 ---
 
@@ -10,20 +10,21 @@ traçables.
 ## Avant d'écrire du code
 
 - Lis `CLAUDE.md`, puis l'ADR concerné dans `docs/adr/` (0007 bronze, 0009 silver,
-  0010 gold, 0013 ports et adaptateurs, 0014 supervision, 0015 sources).
+  0010 gold, 0017 runners et interfaces, 0014 supervision, 0015 sources).
 - Pour une nouvelle source, suis la skill `nouvelle-source` ; pour un pipeline sur
   une source existante, la skill `nouveau-pipeline`.
 - Si la story n'a pas de critères d'acceptation, demande-les au PO (agent `po`).
 
-## Architecture (ADR 0013)
+## Architecture (ADR 0017)
 
-- `src/venturi/ports/` : les interfaces (`typing.Protocol`), sans dépendance
-  technique. Un port n'existe que s'il sépare le métier d'un système externe.
-- `src/venturi/adapters/` : une implémentation par technologie (HTTP urllib,
-  fichiers locaux, SQLite, Delta via deltalake). Un adaptateur se choisit dans la
-  config (`config/*.yaml`), jamais par un `if` dans un pipeline.
+- `src/venturi/{landing,monitoring,source,tables}/` : une classe abstraite par thème
+  (`base.py`), sans dépendance technique, et ses implémentations à côté (une par
+  technologie). Une interface n'existe que si elle sépare le métier d'un système externe.
+- `src/venturi/runners/` : un runner par plateforme (`local`, `github`), choisi par
+  `--env`. Il choisit les implémentations, porte les réglages techniques et résout
+  l'emplacement des tables ; jamais de `if` de plateforme dans un pipeline.
 - Les pipelines reçoivent tout par le `Context` : Spark (créé à la demande),
-  tables, landing, logger, adaptateurs. Ils ne créent ni session ni client.
+  tables, landing, logger, client de source, landing store. Ils ne créent ni session ni client.
 
 ## Règles de code
 

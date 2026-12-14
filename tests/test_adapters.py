@@ -4,9 +4,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from venturi.adapters.http_source import HttpSourceClient
-from venturi.adapters.local_landing import LocalLandingStore
-from venturi.ports.source import SourceUnavailableError
+from venturi.landing.local import LocalLandingStore
+from venturi.source.base import SourceUnavailableError
+from venturi.source.http import HttpSourceClient
 
 
 @pytest.fixture

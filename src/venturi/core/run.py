@@ -6,7 +6,7 @@ import logging
 import re
 from datetime import UTC, datetime
 
-from ..ports.monitoring import LogEntry, RunOutput, RunStore
+from ..monitoring.base import LogEntry, RunOutput, RunStore
 
 # Hors de la hiérarchie `venturi` : ses messages ne repartent pas vers la supervision.
 _fallback = logging.getLogger("monitoring.fallback")

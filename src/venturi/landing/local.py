@@ -5,10 +5,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from pathlib import Path
 
-from ..ports.landing import LandedFile
+from .base import LandedFile, LandingStore
 
 
-class LocalLandingStore:
+class LocalLandingStore(LandingStore):
     def __init__(self, project_root: Path):
         self.project_root = project_root
 

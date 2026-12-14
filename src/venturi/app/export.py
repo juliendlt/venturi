@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from ..pipeline.registry import PIPELINES
+from ..runners import RUNNERS, Runner, add_env_argument
 from .monitoring import MonitoringService
 from .server import PIPELINE_HISTORY, STATIC_DIR, build_routes, to_json
 
@@ -62,7 +63,7 @@ def export_monitoring(out: Path, monitoring: MonitoringService) -> int:
     return len(run_ids)
 
 
-def export(out: Path) -> None:
+def export(out: Path, runner: Runner) -> None:
     # Le dossier est vidé : on refuse un dossier qui n'est pas un export précédent.
     if out.exists() and any(out.iterdir()) and not (out / "api" / "meta.json").exists():
         raise SystemExit(f"{out} n'est ni vide ni un export VENTURI : choisir un autre dossier")
@@ -77,7 +78,7 @@ def export(out: Path) -> None:
     # Les fichiers commençant par « _ » restent servis tels quels par GitHub Pages.
     (out / ".nojekyll").touch()
 
-    routes, monitoring = build_routes(refresh_seconds=0)
+    routes, monitoring = build_routes(runner, refresh_seconds=0)
     for route, dataset in routes.items():
         _write(out, route.removeprefix("/"), gzip.decompress(dataset.get()))
     runs = export_monitoring(out, monitoring)
@@ -87,9 +88,13 @@ def export(out: Path) -> None:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="venturi-export", description="Exporte la carte et la supervision en site statique.")
     parser.add_argument("out", type=Path, help="dossier de sortie (vidé puis réécrit)")
+    add_env_argument(parser)
     args = parser.parse_args(argv)
     logging.basicConfig(level="INFO", format="%(asctime)s %(levelname)s %(name)s - %(message)s")
-    export(args.out.resolve())
+    runner = RUNNERS[args.env]("venturi-export")
+    # Lecture seule : la supervision est récupérée, jamais renvoyée.
+    with runner.monitoring_session(push=False):
+        export(args.out.resolve(), runner)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
-"""Client du stockage objet compatible S3 (AWS S3, Backblaze B2…), partagé par les
-adaptateurs S3 (ADR 0016).
+"""Stockage objet compatible S3 (AWS S3, Backblaze B2…) : réglages et client, partagés
+par la landing S3, la lecture des tables, Spark et le runner GitHub (ADR 0016, 0017).
 
 Les clés d'accès viennent des variables d'environnement AWS_ACCESS_KEY_ID et
 AWS_SECRET_ACCESS_KEY, jamais de la config.
@@ -8,13 +8,21 @@ AWS_SECRET_ACCESS_KEY, jamais de la config.
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from ..core.model.platform_model import S3Model
+from dataclasses import dataclass
+from typing import Any
 
 
-def s3_client(settings: S3Model) -> Any:
+@dataclass(frozen=True)
+class S3Settings:
+    bucket: str
+    region: str
+    # Dossier racine du projet dans le bucket.
+    prefix: str = "venturi"
+    # Absent pour AWS S3 ; URL du service pour un stockage compatible.
+    endpoint: str | None = None
+
+
+def s3_client(settings: S3Settings) -> Any:
     import boto3
     from botocore.config import Config
 
@@ -28,7 +36,7 @@ def s3_client(settings: S3Model) -> Any:
     )
 
 
-def deltalake_options(settings: S3Model) -> dict[str, str]:
+def deltalake_options(settings: S3Settings) -> dict[str, str]:
     """Options de stockage de la bibliothèque `deltalake` (delta-rs) pour ce bucket."""
     options = {"AWS_REGION": settings.region}
     if settings.endpoint:

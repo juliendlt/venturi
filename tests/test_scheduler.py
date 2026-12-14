@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 from venturi.core.model.job_model import JobsModel
-from venturi.ports.monitoring import Run, RunStatus
+from venturi.monitoring.base import Run, RunStatus
 from venturi.scheduler import due_jobs
 
 NOW = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)

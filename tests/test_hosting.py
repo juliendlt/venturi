@@ -1,23 +1,25 @@
 """Hébergement sur GitHub Actions et stockage objet S3 (ADR 0016), sans réseau."""
 
+import argparse
 import io
 import logging
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
 
-from venturi.adapters.local_landing import LocalLandingStore
-from venturi.adapters.s3 import split_uri
-from venturi.adapters.s3_landing import S3LandingStore
 from venturi.app.export import _run_ids, export
-from venturi.config import PROJECT_ROOT, load_landing, load_platform, load_tables, platform_config_path
+from venturi.config import PROJECT_ROOT, load_landing, load_tables
 from venturi.core.context import Context
-from venturi.core.model.platform_model import PlatformModel
 from venturi.core.run import RunRecorder
+from venturi.landing.local import LocalLandingStore
+from venturi.landing.s3 import S3LandingStore
 from venturi.pipeline.landing.versioned_files import LandingVersionedFiles
-from venturi.state import pull, push
+from venturi.runners import RUNNERS, add_env_argument
+from venturi.runners.github import GithubRunner, pull_database, push_database
+from venturi.runners.local import LocalRunner
+from venturi.s3 import split_uri
 
 
 class FakeS3:
@@ -137,47 +139,65 @@ def test_state_pull_then_push(tmp_path):
 
     client = FakeS3()
     database = tmp_path / "monitoring" / "venturi.db"
-    assert pull(client, "lake", "venturi/db", database) is False
-    assert push(client, "lake", "venturi/db", tmp_path / "absente.db") is False
+    assert pull_database(client, "lake", "venturi/db", database) is False
+    assert push_database(client, "lake", "venturi/db", tmp_path / "absente.db") is False
 
     with sqlite3.connect(database) as connection:
         connection.execute("create table runs (id text)")
         connection.execute("insert into runs values ('r1')")
     connection.close()
-    assert push(client, "lake", "venturi/db", database) is True
+    assert push_database(client, "lake", "venturi/db", database) is True
 
     restored = tmp_path / "ci" / "venturi.db"
-    assert pull(client, "lake", "venturi/db", restored) is True
+    assert pull_database(client, "lake", "venturi/db", restored) is True
     connection = sqlite3.connect(restored)
     assert connection.execute("select id from runs").fetchall() == [("r1",)]
     connection.close()
 
 
-def _platform(**storage) -> dict:
-    platform = load_platform().model_dump()
-    platform["storage"].update(storage)
-    return platform
+def test_runner_is_chosen_by_argument():
+    parser = argparse.ArgumentParser()
+    add_env_argument(parser)
+    assert RUNNERS[parser.parse_args([]).env] is LocalRunner
+    assert RUNNERS[parser.parse_args(["--env", "github"]).env] is GithubRunner
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--env", "inconnu"])
 
 
-def test_s3_storage_requires_its_settings():
-    with pytest.raises(ValidationError, match="storage.s3"):
-        PlatformModel.model_validate(_platform(lake="s3"))
-    with pytest.raises(ValidationError, match="storage.s3"):
-        PlatformModel.model_validate(_platform(landing="s3"))
-    platform = _platform()
-    platform["monitoring"]["backup"] = "s3"
-    with pytest.raises(ValidationError, match="storage.s3"):
-        PlatformModel.model_validate(platform)
+def test_runner_resolves_table_locations_for_spark_only():
+    declared = load_tables().gold["wind_turbine"]
+    github = GithubRunner().tables.gold["wind_turbine"]
+    assert github.table_path == f"s3a://venturi-lake/venturi/{declared.table_path}"
+    assert github.full_table_name == declared.full_table_name
+    local = LocalRunner().tables.gold["wind_turbine"]
+    assert local.table_path == str(PROJECT_ROOT / declared.table_path)
+    # Les tables de tables.yaml ne sont pas modifiées : le lecteur de l'application les garde brutes.
+    assert load_tables().gold["wind_turbine"].table_path == declared.table_path
 
 
-def test_ci_platform_is_chosen_by_environment(monkeypatch):
-    monkeypatch.setenv("VENTURI_PLATFORM", "config/platform.ci.yaml")
-    assert platform_config_path() == PROJECT_ROOT / "config/platform.ci.yaml"
-    platform = load_platform()
-    assert (platform.storage.lake, platform.storage.landing, platform.monitoring.backup) == ("s3", "s3", "s3")
-    assert platform.scheduler.grace_minutes > 0
-    monkeypatch.delenv("VENTURI_PLATFORM")
-    assert load_platform().storage.lake == "local"
+def test_github_settings():
+    runner = GithubRunner()
+    assert runner.s3 is not None and runner.grace_minutes > 0
+    assert LocalRunner().s3 is None
+
+
+def test_monitoring_session_pulls_then_pushes(tmp_path, monkeypatch):
+    from venturi.runners import github
+
+    client = FakeS3()
+    database = tmp_path / "data" / "monitoring" / "venturi.db"
+    monkeypatch.setattr(github, "PROJECT_ROOT", tmp_path)
+    runner = GithubRunner()
+    runner.s3_client = client
+    with runner.monitoring_session():
+        database.parent.mkdir(parents=True, exist_ok=True)
+        sqlite3.connect(database).close()
+    key = ("venturi-lake", "venturi/data/monitoring/venturi.db")
+    assert key in client.objects
+    del client.objects[key]
+    with runner.monitoring_session(push=False):
+        pass
+    assert key not in client.objects
 
 
 def test_run_ids_are_found_at_any_depth():
@@ -188,5 +208,5 @@ def test_run_ids_are_found_at_any_depth():
 def test_export_refuses_a_folder_that_is_not_an_export(tmp_path):
     (tmp_path / "notes.txt").write_text("à garder", encoding="utf-8")
     with pytest.raises(SystemExit):
-        export(tmp_path)
+        export(tmp_path, LocalRunner())
     assert (tmp_path / "notes.txt").exists()

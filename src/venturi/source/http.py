@@ -9,12 +9,12 @@ import urllib.parse
 import urllib.request
 from collections.abc import Mapping
 
-from ..ports.source import SourceUnavailableError
+from .base import SourceClient, SourceUnavailableError
 
-logger = logging.getLogger("venturi.adapters.http")
+logger = logging.getLogger("venturi.source.http")
 
 
-class HttpSourceClient:
+class HttpSourceClient(SourceClient):
     def __init__(self, timeout_seconds: float, retries: int, backoff_seconds: float, user_agent: str):
         self.timeout_seconds = timeout_seconds
         self.retries = retries

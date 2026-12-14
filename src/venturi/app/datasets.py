@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ..core.model.table_model import TableModel
-    from ..ports.tables import TableReader
+    from ..tables.base import TableReader
 
 # Coordonnées arrondies à 5 décimales (environ 1 m).
 _COORDINATES = {"lon", "lat", "west", "east", "south", "north"}

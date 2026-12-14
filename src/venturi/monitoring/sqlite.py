@@ -12,7 +12,7 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
-from ..ports.monitoring import LogEntry, Run, RunOutput, RunStatus
+from .base import LogEntry, Run, RunOutput, RunStatus, RunStore
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS run (
@@ -75,7 +75,7 @@ def _to_run(row: sqlite3.Row) -> Run:
     )
 
 
-class SqliteRunStore:
+class SqliteRunStore(RunStore):
     def __init__(self, path: Path):
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)

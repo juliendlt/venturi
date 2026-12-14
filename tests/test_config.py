@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from venturi.config import load_jobs, load_landing, load_platform, load_tables
+from venturi.config import load_jobs, load_landing, load_tables
 from venturi.core.model.job_model import JobsModel
 from venturi.pipeline.registry import PIPELINES
 
@@ -11,7 +11,6 @@ from venturi.pipeline.registry import PIPELINES
 def test_all_configs_load():
     load_tables()
     load_landing()
-    load_platform()
     load_jobs()
 
 

@@ -1,4 +1,4 @@
-# Application VENTURI : carte et supervision, sur 127.0.0.1:8050 (config/platform.yaml).
+# Application VENTURI : carte et supervision, sur 127.0.0.1:8050 (LocalRunner, src/venturi/runners/local.py).
 # L'exposer par un proxy (nginx, Caddy) qui porte HTTPS et l'authentification.
 [Unit]
 Description=VENTURI - carte interactive et supervision

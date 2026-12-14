@@ -7,16 +7,16 @@ from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from ..monitoring.base import Run, RunStatus
 from ..pipeline.registry import PIPELINES
-from ..ports.monitoring import Run, RunStatus
 
 if TYPE_CHECKING:
     from ..core.model.job_model import JobsModel
     from ..core.model.landing_model import LandingsModel
     from ..core.model.table_model import TablesModel
-    from ..ports.landing import LandingStore
-    from ..ports.monitoring import RunStore
-    from ..ports.tables import TableReader
+    from ..landing.base import LandingStore
+    from ..monitoring.base import RunStore
+    from ..tables.base import TableReader
 
 # Nombre de runs lus pour calculer les indicateurs des dernières 24 heures.
 _RECENT_WINDOW = 1000

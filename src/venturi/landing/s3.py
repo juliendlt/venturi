@@ -9,11 +9,11 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from ..ports.landing import LandedFile
-from .s3 import split_uri
+from ..s3 import split_uri
+from .base import LandedFile, LandingStore
 
 
-class S3LandingStore:
+class S3LandingStore(LandingStore):
     def __init__(self, client: Any, bucket: str, prefix: str):
         self.client = client
         self.bucket = bucket

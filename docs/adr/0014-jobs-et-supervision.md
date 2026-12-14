@@ -29,7 +29,7 @@ US-07).
   `job_timeout_minutes` est arrêté ; quand le processus d'un job se termine, ses
   runs encore « en cours » passent en échec.
 - **Supervision** : chaque run de pipeline est enregistré par le lanceur
-  (`core/runner.py`) dans le `RunStore` : statut, début, fin, job, machine, lignes
+  (`Runner.run_pipeline`, `runners/base.py`, ADR 0017) dans le `RunStore` : statut, début, fin, job, machine, lignes
   écrites (`context.run.output`), message d'erreur résumé. Les logs des loggers
   `venturi.*` sont recopiés par un handler, secrets masqués.
 - **Rétention** : les runs de plus de `retention_days` (30 jours) sont purgés par le
