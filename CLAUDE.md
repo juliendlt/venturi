@@ -4,7 +4,8 @@ Préparation des données du projet VENTURI : analyse des pertes de production �
 et de leurs causes racines. Le besoin fonctionnel est décrit dans
 `docs/projet_VENTURI_cadrage.md`.
 
-Le projet est une carte interactive multi-sources avec un onglet Supervision. Les
+Le projet est une carte interactive multi-sources avec un onglet Historique (KPI
+journaliers) et un onglet Supervision. Les
 jobs tournent dans GitHub Actions, sur des tables Delta stockées sur Backblaze B2
 (S3), et la carte est publiée en site statique sur GitHub Pages (ADR 0016, 0018).
 Sources intégrées : registre OREOL, RTE eco2mix régional (ODRÉ), Open-Meteo, contours
@@ -58,6 +59,10 @@ Java 17 en local ; la CI les exécute.
   fichier horodaté avec `ctx.landing.save` ; elle ne lit rien du lac, ni d'une autre
   source. Les fichiers versionnés dans `data/raw/` (OREOL, contours) se lisent
   directement, sans landing.
+- Historique : les silver temporels (`regional_energy`, `department_weather`) sont
+  écrits par `ctx.merge(df, table, key=[...])`, une fusion Delta qui garde les mesures
+  passées (ADR 0020) ; les autres tables sont réécrites par `ctx.write`. Les agrégats
+  gold journaliers (`*_daily`) alimentent l'onglet Historique (`site/history.py`).
 - Qualité : chaque table silver et gold déclare sa clé dans `ctx.write(..., key=[...])`.
   Avant l'écriture, `lake.check_key` fait échouer l'étape si la table est vide ou si
   la clé est absente ou en double ; la table en place n'est alors pas remplacée.

@@ -11,6 +11,11 @@ on:
   schedule:
     - cron: "17 * * * *"         # hors de l'heure pile, où GitHub retarde le plus les crons
   workflow_dispatch:
+    inputs:
+      eco2mix_lookback_hours:
+        description: "Recharger l'historique eco2mix : fenêtre d'extraction en heures (vide : celle de config/venturi.toml)"
+        required: false
+        default: ""
   push:
     branches: [master]
 
@@ -67,6 +72,7 @@ jobs:
         if: ${{ github.event_name != 'schedule' }}
         run: uv run venturi run --env github
         env:
+          ECO2MIX_LOOKBACK_HOURS: ${{ inputs.eco2mix_lookback_hours }}
           AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
       # La suite tourne même si un job a échoué : l'échec est visible dans la supervision.

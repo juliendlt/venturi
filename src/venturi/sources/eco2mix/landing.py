@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from datetime import UTC, datetime, timedelta
 
 from ...core.context import Context
@@ -13,7 +14,9 @@ from . import LANDING_FOLDER, SOURCE
 logger = logging.getLogger(__name__)
 
 # Réglés dans config/venturi.toml.
-LOOKBACK_HOURS = CONFIG["sources"]["eco2mix"]["lookback_hours"]
+# ECO2MIX_LOOKBACK_HOURS élargit la fenêtre le temps d'une exécution, pour recharger
+# l'historique (lancement manuel du workflow).
+LOOKBACK_HOURS = int(os.environ.get("ECO2MIX_LOOKBACK_HOURS") or CONFIG["sources"]["eco2mix"]["lookback_hours"])
 # Fichiers plus anciens supprimés à chaque extraction.
 RETENTION_DAYS = CONFIG["sources"]["eco2mix"]["retention_days"]
 

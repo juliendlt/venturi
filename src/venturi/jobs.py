@@ -48,12 +48,16 @@ JOBS: dict[str, list[Step]] = {
         eco2mix_bronze.regional_energy,
         eco2mix_silver.regional_energy,
         eco2mix_gold.regional_energy,
+        eco2mix_gold.regional_energy_daily,
+        eco2mix_gold.national_energy_daily,
     ],
     "weather": [
         weather_landing.department_weather,
         weather_bronze.department_weather,
         weather_silver.department_weather,
         weather_gold.department_weather,
+        weather_gold.regional_weather_daily,
+        weather_gold.national_weather_daily,
     ],
 }
 

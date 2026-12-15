@@ -9,7 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -188,6 +188,63 @@ def test_check_key_rejects_empty_null_and_duplicate_keys(spark):
         check_key(spark.createDataFrame([("44", None, 1.0)], schema), "silver/t", ["region_code", "measured_at"])
     with pytest.raises(DataQualityError, match="1 ligne\\(s\\) en double"):
         check_key(spark.createDataFrame([("44", "t1", 1.0), ("44", "t1", 2.0)], schema), "silver/t", ["region_code", "measured_at"])
+
+
+def test_gold_energy_daily_sums_the_day_in_paris_time_and_flags_incomplete_days(spark):
+    from venturi.sources.eco2mix import gold
+
+    def measures(region, name, day_start_utc, count, wind_mw, capacity_mw):
+        return [
+            (region, name, day_start_utc + timedelta(minutes=15 * index), wind_mw, 4 * wind_mw, 20.0, 5 * wind_mw, capacity_mw)
+            for index in range(count)
+        ]
+
+    # Le 5 décembre à Paris commence le 4 à 23 h UTC.
+    start = datetime(2026, 12, 4, 23, 0, tzinfo=UTC)
+    energy = spark.createDataFrame(
+        measures("44", "Grand Est", start, 96, 1000.0, 4000.0)
+        + measures("53", "Bretagne", start, 96, 200.0, 1000.0)
+        + measures("44", "Grand Est", start + timedelta(days=1), 10, 1000.0, 4000.0),
+        "region_code string, region_name string, measured_at timestamp, wind_mw double, consumption_mw double, "
+        "rte_load_factor_pct double, rte_implied_capacity_mw double, oreol_operating_capacity_mw double",
+    )
+    regional = gold.transform_regional_daily(energy)
+    rows = {(row.region_code, str(row.day)): row for row in regional.collect()}
+
+    full = rows[("44", "2026-12-05")]
+    assert (full.measure_count, full.is_complete) == (96, True)
+    assert (full.wind_energy_mwh, full.wind_coverage_pct) == (24000.0, 25.0)
+    assert (full.oreol_load_factor_pct, full.rte_load_factor_pct, full.load_factor_gap_pts) == (25.0, 20.0, 5.0)
+    assert rows[("44", "2026-12-06")].is_complete is False
+
+    national = {str(row.day): row for row in gold.transform_national_daily(regional.where("day = '2026-12-05'")).collect()}
+    france = national["2026-12-05"]
+    # Somme des régions ; le taux est celui du pays, pas la moyenne des taux régionaux (25 % et 20 %).
+    assert france.wind_energy_mwh == 28800.0
+    assert france.oreol_load_factor_pct == 24.0
+    # Deux régions sur douze : le jour national n'est pas complet.
+    assert (france.region_count, france.is_complete) == (2, False)
+
+
+def test_gold_weather_daily_weights_departments_by_operating_capacity(spark):
+    from venturi.sources.weather import gold
+
+    start = datetime(2026, 12, 4, 23, 0, tzinfo=UTC)
+    weather = spark.createDataFrame(
+        [("08", "44", start + timedelta(hours=hour), 10.0, 15.0, 300.0) for hour in range(24)]
+        + [("57", "44", start + timedelta(hours=hour), 4.0, 9.0, 100.0) for hour in range(24)]
+        + [("75", "11", start + timedelta(hours=hour), 6.0, 8.0, 0.0) for hour in range(3)],
+        "department_code string, region_code string, observed_at timestamp, wind_speed_100m_ms double, "
+        "wind_gusts_10m_ms double, operating_capacity_mw double",
+    )
+    regional = {row.region_code: row for row in gold.transform_regional_daily(weather).collect()}
+
+    assert (regional["44"].hour_count, regional["44"].is_complete) == (24, True)
+    assert regional["44"].wind_speed_100m_ms == 8.5  # (10 × 300 + 4 × 100) / 400
+    assert regional["44"].max_gust_10m_ms == 15.0
+    # Région sans puissance en exploitation : pas de vent pondéré, et trop peu d'heures.
+    assert regional["11"].wind_speed_100m_ms is None and regional["11"].is_complete is False
+    assert gold.transform_national_daily(weather).first().wind_speed_100m_ms == 8.5
 
 
 def test_oreol_chain_on_the_versioned_files(spark):

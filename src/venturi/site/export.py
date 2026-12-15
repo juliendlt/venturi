@@ -1,6 +1,7 @@
 """Export de la carte et de la supervision en site statique : `venturi export <dossier>`.
 
-Écrit la page, ses fichiers et chaque jeu de données en JSON (`api/regions.json`…).
+Écrit la page, ses fichiers et chaque jeu de données en JSON (`api/regions.json`,
+`api/history.json`, `api/monitoring.json`…).
 Le dossier se publie tel quel sur GitHub Pages ; en local, il se sert avec
 `python -m http.server -d <dossier>`.
 """
@@ -10,15 +11,16 @@ from __future__ import annotations
 import json
 import logging
 import shutil
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..core.monitoring import load_runs
+from ..core.settings import CONFIG
 from ..jobs import all_step_names
 from ..sources import SOURCES
 from ..sources.geo import DEPARTMENT_BOUNDARY, REGION_BOUNDARY
-from . import datasets, supervision
+from . import datasets, history, supervision
 from .tables import read_table, table_info
 
 if TYPE_CHECKING:
@@ -27,6 +29,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
+# La carte montre les dernières valeurs des sources temps réel : les tables historisées
+# ne sont relues que sur cette profondeur.
+RECENT_DAYS = 7
+# Profondeur de l'onglet Historique (config/venturi.toml).
+HISTORY_DAYS = CONFIG["history"]["days"]
 
 
 def to_json(payload: Any) -> str:
@@ -44,11 +51,12 @@ def write_json(out: Path, path: str, payload: Any) -> None:
     target.write_text(to_json(payload), encoding="utf-8")
 
 
-def map_datasets(settings: Settings) -> dict[str, Any]:
+def map_datasets(settings: Settings, now: datetime) -> dict[str, Any]:
     """Jeux de données de la carte, par chemin servi."""
+    recent = now - timedelta(days=RECENT_DAYS)
 
-    def read(table: str, columns: dict[str, str]) -> datasets.Rows:
-        return read_table(settings, table, list(columns.values()))
+    def read(table: str, columns: dict[str, str], since: tuple[str, datetime] | None = None) -> datasets.Rows:
+        return read_table(settings, table, list(columns.values()), since)
 
     return {
         "api/regions.json": datasets.rename(read("gold/wind_turbine_region", datasets.REGION_COLUMNS), datasets.REGION_COLUMNS),
@@ -57,14 +65,36 @@ def map_datasets(settings: Settings) -> dict[str, Any]:
         ),
         "api/farms.json": datasets.rename(read("gold/wind_farm", datasets.FARM_COLUMNS), datasets.FARM_COLUMNS),
         "api/turbines.json": datasets.placed_turbines(read("gold/wind_turbine", datasets.TURBINE_COLUMNS)),
-        "api/energy.json": datasets.latest_energy(read("gold/regional_energy", datasets.ENERGY_COLUMNS)),
-        "api/weather.json": datasets.latest_weather(read("gold/department_weather", datasets.WEATHER_COLUMNS)),
+        "api/energy.json": datasets.latest_energy(
+            read("gold/regional_energy", datasets.ENERGY_COLUMNS, since=("measured_at", recent))
+        ),
+        "api/weather.json": datasets.latest_weather(
+            read("gold/department_weather", datasets.WEATHER_COLUMNS, since=("observed_at", recent))
+        ),
         # Source, licence et lien de chaque source, pour l'attribution affichée (US-05).
         "api/sources.json": {
             source.key: {"label": source.label, "attribution": source.attribution, "license": source.license, "url": source.url}
             for source in SOURCES
         },
     }
+
+
+ENERGY_DAILY_COLUMNS = [
+    "day", "is_complete", "wind_energy_mwh", "wind_coverage_pct", "rte_load_factor_pct", "oreol_load_factor_pct",
+    "load_factor_gap_pts", "last_measured_at",
+]
+WEATHER_DAILY_COLUMNS = ["day", "is_complete", "wind_speed_100m_ms", "last_observed_at"]
+
+
+def history_dataset(settings: Settings) -> dict[str, Any]:
+    """KPI journaliers de l'onglet Historique, lus dans les agrégats gold journaliers (US-17)."""
+    return history.build(
+        read_table(settings, "gold/regional_energy_daily", ["region_code", "region_name", *ENERGY_DAILY_COLUMNS]),
+        read_table(settings, "gold/national_energy_daily", ENERGY_DAILY_COLUMNS),
+        read_table(settings, "gold/regional_weather_daily", ["region_code", *WEATHER_DAILY_COLUMNS]),
+        read_table(settings, "gold/national_weather_daily", WEATHER_DAILY_COLUMNS),
+        HISTORY_DAYS,
+    )
 
 
 def latest_data_at(settings: Settings, table: str, column: str) -> datetime | None:
@@ -114,7 +144,8 @@ def export(out: Path, settings: Settings) -> None:
     shutil.copy(REGION_BOUNDARY, out / "api" / "geo" / "regions.json")
     shutil.copy(DEPARTMENT_BOUNDARY, out / "api" / "geo" / "departments.json")
 
-    payloads = map_datasets(settings)
+    payloads = map_datasets(settings, now)
+    payloads["api/history.json"] = history_dataset(settings)
     payloads["api/monitoring.json"] = monitoring(settings, now)
     for path, payload in payloads.items():
         write_json(out, path, payload)

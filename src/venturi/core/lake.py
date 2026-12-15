@@ -76,3 +76,30 @@ def write_delta(df: DataFrame, uri: str) -> int | None:
     metrics = DeltaTable.forPath(df.sparkSession, uri).history(1).select("operationMetrics").first()[0] or {}
     rows = metrics.get("numOutputRows")
     return int(rows) if rows is not None else None
+
+
+def merge_delta(df: DataFrame, uri: str, key: list[str]) -> int | None:
+    """Fusionne `df` dans la table par sa clé : les lignes connues sont mises à jour, les
+    nouvelles ajoutées, les autres gardées. C'est ce qui conserve l'historique d'une
+    table dont la source ne livre que les derniers jours. Rejouer la même fusion ne
+    change rien. Retourne le nombre de lignes ajoutées ou mises à jour.
+
+    La première fois, la table est créée. Une colonne ajoutée à `df` est ajoutée à la
+    table (`withSchemaEvolution`) ; les lignes anciennes la gardent à null.
+    """
+    from delta.tables import DeltaTable
+
+    spark = df.sparkSession
+    if not DeltaTable.isDeltaTable(spark, uri):
+        return write_delta(df, uri)
+    same_key = " AND ".join(f"target.`{column}` = source.`{column}`" for column in key)
+    (
+        DeltaTable.forPath(spark, uri).alias("target")
+        .merge(df.alias("source"), same_key)
+        .withSchemaEvolution()
+        .whenMatchedUpdateAll()
+        .whenNotMatchedInsertAll()
+        .execute()
+    )
+    metrics = DeltaTable.forPath(spark, uri).history(1).select("operationMetrics").first()[0] or {}
+    return int(metrics.get("numTargetRowsInserted", 0)) + int(metrics.get("numTargetRowsUpdated", 0))

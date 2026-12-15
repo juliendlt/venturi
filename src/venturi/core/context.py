@@ -45,6 +45,12 @@ class Context:
             lake.check_key(df, table, key)
         return lake.write_delta(df, self.settings.spark_uri(table))
 
+    def merge(self, df: DataFrame, table: str, key: list[str]) -> int | None:
+        """Fusionne `df` dans une table historisée, par sa clé ; retourne le nombre de
+        lignes ajoutées ou mises à jour. Les lignes absentes de `df` sont conservées."""
+        lake.check_key(df, table, key)
+        return lake.merge_delta(df, self.settings.spark_uri(table), key)
+
     def stop(self) -> None:
         if "spark" in self.__dict__:
             self.spark.stop()

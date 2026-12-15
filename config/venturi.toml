@@ -35,6 +35,14 @@ freshness_minutes = 180             # eco2mix temps réel est publié avec envir
 retention_days = 3
 freshness_minutes = 180
 
+# --- Historique journalier (onglet Historique) --------------------------------------
+# Un jour n'est retenu que s'il est assez complet : sinon il reste un trou dans la courbe.
+
+[history]
+energy_min_quarter_hours = 86       # sur 96 quarts d'heure eco2mix (90 %)
+weather_min_hours = 18              # sur 24 relevés horaires Open-Meteo : les crons GitHub en sautent
+days = 365                          # profondeur exportée vers le site
+
 # --- Site exporté ------------------------------------------------------------------
 
 [site]
