@@ -61,7 +61,8 @@ Côté fonctionnel, l'extraction météo lisait le gold d'OREOL pour connaître 
   `venturi run eco2mix weather` ; à chaque poussée sur `master` et à la demande,
   `venturi run` (tous les jobs, dont `oreol`, dont le registre ne change que par un
   commit). Puis `venturi export _site`, publié sur GitHub Pages.
-- **Supervision** : une table Delta `monitoring/runs`, une ligne par étape (statut,
+- **Supervision** (stockage revu par l'[ADR 0019](0019-supervision-en-fichiers-mensuels.md) :
+  fichiers JSON Lines mensuels, B2 refusant les écritures de `deltalake`) : une table Delta `monitoring/runs`, une ligne par étape (statut,
   début, fin, lignes, erreur résumée, lien vers les logs de GitHub Actions), écrite et
   lue avec `deltalake` sans Spark. Les logs détaillés restent dans GitHub Actions.
   L'onglet Supervision lit `api/monitoring.json`, produit par l'export.

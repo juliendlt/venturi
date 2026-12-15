@@ -13,7 +13,7 @@ lac, `<couche>/<table>` :
 | `bronze` | Copie fidèle des sources, toutes colonnes en chaîne | `wind_farm`, `wind_turbine`, `regional_energy`, `department_weather` |
 | `silver` | Données typées et nettoyées, colonnes en anglais | les mêmes |
 | `gold` | Tables d'analyse : dimensions, agrégats, faits croisés | `wind_farm`, `wind_turbine`, `wind_turbine_department`, `wind_turbine_region`, `regional_energy`, `department_weather` |
-| `monitoring` | Supervision : une ligne par étape exécutée | `runs` |
+| `monitoring` | Supervision : une ligne par étape exécutée, un fichier JSON Lines par mois | `runs/<année>-<mois>.jsonl` |
 
 ## Sources
 
@@ -106,7 +106,7 @@ src/venturi/
     http_client.py    requêtes HTTP vers les sources
     lake.py           lecture des fichiers bruts, lecture et écriture Delta
     spark.py          session Spark
-    monitoring.py     table de supervision monitoring/runs
+    monitoring.py     supervision : fichiers mensuels monitoring/runs/
   sources/<source>/   __init__.py (métadonnées), landing.py, bronze.py, silver.py, gold.py
   site/               export statique : jeux de données, supervision, page Leaflet
 ```

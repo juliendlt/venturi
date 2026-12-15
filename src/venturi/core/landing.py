@@ -17,6 +17,21 @@ def file_name(landed_at: datetime, extension: str) -> str:
     return f"{landed_at.astimezone(UTC):%Y%m%dT%H%M%SZ}.{extension}"
 
 
+def s3_client(s3: S3):
+    """Client boto3 du stockage objet ; les clés viennent des variables d'environnement AWS."""
+    import boto3
+    from botocore.config import Config
+
+    return boto3.client(
+        "s3",
+        endpoint_url=s3.endpoint,
+        region_name=s3.region,
+        # Les sommes de contrôle ajoutées par défaut depuis boto3 1.36 ne sont pas
+        # acceptées par tous les stockages compatibles S3.
+        config=Config(request_checksum_calculation="when_required", response_checksum_validation="when_required"),
+    )
+
+
 class Landing(ABC):
     @abstractmethod
     def save(self, folder: str, content: bytes, extension: str, landed_at: datetime) -> str:
@@ -69,17 +84,7 @@ class S3Landing(Landing):
     @property
     def client(self):
         if self._client is None:
-            import boto3
-            from botocore.config import Config
-
-            self._client = boto3.client(
-                "s3",
-                endpoint_url=self.s3.endpoint,
-                region_name=self.s3.region,
-                # Les sommes de contrôle ajoutées par défaut depuis boto3 1.36 ne sont pas
-                # acceptées par tous les stockages compatibles S3.
-                config=Config(request_checksum_calculation="when_required", response_checksum_validation="when_required"),
-            )
+            self._client = s3_client(self.s3)
         return self._client
 
     def _prefix(self, folder: str) -> str:
