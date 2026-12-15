@@ -40,6 +40,8 @@ jobs:
     if: ${{ !cancelled() && (needs.tests.result == 'success' || needs.tests.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 55
+    outputs:
+      exported: ${{ steps.export.outcome == 'success' }}
     env:
       # Spark (s3a) et boto3 : sommes de contrôle seulement quand l'API S3 les exige.
       AWS_REQUEST_CHECKSUM_CALCULATION: when_required
@@ -75,15 +77,18 @@ jobs:
           ECO2MIX_LOOKBACK_HOURS: ${{ inputs.eco2mix_lookback_hours }}
           AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
-      # La suite tourne même si un job a échoué : l'échec est visible dans la supervision.
+      # L'export tourne même si un job a échoué : l'échec est visible dans la supervision.
       - name: Exporte la carte et la supervision
+        id: export
         if: ${{ !cancelled() }}
         run: uv run venturi export --env github
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+      # Un export en échec (stockage injoignable, quota dépassé) laisse un site incomplet :
+      # il n'est pas publié, le site précédent reste en ligne.
       - uses: actions/upload-pages-artifact@v5
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.export.outcome == 'success' }}
         with:
           path: _site
 
@@ -91,8 +96,9 @@ jobs:
   # sur GitHub Pages.
   deploy:
     needs: pipelines
-    # Publie même si un job de données a échoué, pour montrer l'échec dans la supervision.
-    if: ${{ !cancelled() && needs.pipelines.result != 'skipped' }}
+    # Publie même si un job de données a échoué, pour montrer l'échec dans la supervision,
+    # mais seulement si l'export a réussi.
+    if: ${{ !cancelled() && needs.pipelines.outputs.exported == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
