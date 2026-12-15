@@ -1,9 +1,10 @@
-# Jobs VENTURI et publication de la carte sur GitHub Pages (ADR 0016).
+# Jobs VENTURI et publication de la carte sur GitHub Pages (ADR 0016, 0018).
 #
-# Toutes les heures : lance les jobs dus (`venturi-scheduler --once --env github`,
-# qui récupère la supervision sur le stockage objet puis la renvoie), puis exporte la
-# carte et la supervision en site statique publié sur https://juliendlt.github.io/venturi/.
-# Les tables Delta et la landing vivent sur Backblaze B2 (GithubRunner, ADR 0017).
+# Toutes les heures : jobs eco2mix et weather (sources temps réel). À chaque poussée
+# sur master et à la demande : les tests, puis tous les jobs, dont oreol (registre
+# versionné dans le dépôt, qui ne change que par un commit). Puis export de la carte
+# et de la supervision en site statique, publié sur https://juliendlt.github.io/venturi/.
+# Les tables Delta, la landing et la table de supervision vivent sur Backblaze B2.
 name: Pipelines et carte
 
 on:
@@ -13,26 +14,28 @@ on:
   push:
     branches: [master]
 
-# Une seule exécution à la fois : deux runs écriraient les mêmes tables et la même base.
+# Une seule exécution à la fois : deux runs écriraient les mêmes tables.
 concurrency:
   group: pipelines
   cancel-in-progress: false
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 jobs:
+  # Le code poussé ou lancé à la main est testé avant d'écrire dans le lac. Le cron
+  # rejoue un code déjà testé : il ne relance pas les tests.
+  tests:
+    if: ${{ github.event_name != 'schedule' }}
+    uses: ./.github/workflows/ci.yml
+
   pipelines:
+    needs: tests
+    # Tourne si les tests ont réussi, ou s'ils n'avaient pas à tourner (cron).
+    if: ${{ !cancelled() && (needs.tests.result == 'success' || needs.tests.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 55
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     env:
-      AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
       # Spark (s3a) et boto3 : sommes de contrôle seulement quand l'API S3 les exige.
       AWS_REQUEST_CHECKSUM_CALCULATION: when_required
       AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
@@ -52,17 +55,46 @@ jobs:
           key: ivy-${{ hashFiles('uv.lock') }}
       - run: uv sync --locked
 
-      - name: Lance les jobs dus
-        id: jobs
-        run: uv run venturi-scheduler --once --env github
+      # Les clés du stockage ne sont données qu'aux étapes qui lisent ou écrivent le lac,
+      # pas à l'installation des dépendances.
+      - name: Lance les jobs temps réel
+        if: ${{ github.event_name == 'schedule' }}
+        run: uv run venturi run eco2mix weather --env github
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+      - name: Lance tous les jobs
+        if: ${{ github.event_name != 'schedule' }}
+        run: uv run venturi run --env github
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
       # La suite tourne même si un job a échoué : l'échec est visible dans la supervision.
       - name: Exporte la carte et la supervision
         if: ${{ !cancelled() }}
-        run: uv run venturi-export _site --env github
+        run: uv run venturi export --env github
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
       - uses: actions/upload-pages-artifact@v5
         if: ${{ !cancelled() }}
         with:
           path: _site
+
+  # Publication séparée : seul ce job, qui n'exécute pas le code du projet, peut écrire
+  # sur GitHub Pages.
+  deploy:
+    needs: pipelines
+    # Publie même si un job de données a échoué, pour montrer l'échec dans la supervision.
+    if: ${{ !cancelled() && needs.pipelines.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
-        if: ${{ !cancelled() }}
         uses: actions/deploy-pages@v5

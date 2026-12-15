@@ -1,6 +1,6 @@
 # 0001 – Déclarer les tables dans un YAML validé par pydantic
 
-- **Statut** : Acceptée
+- **Statut** : Remplacée par [0018](0018-simplification.md)
 - **Date** : 2026-11-14
 
 ## Contexte

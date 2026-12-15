@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VENTURI – Carte des parcs éoliens et supervision</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
+      integrity="sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb" crossorigin="anonymous">
+<link rel="stylesheet" href="static/supervision.css">
+<style>
+  :root {
+    --panel: #ffffff;
+    --ink: #17212b;
+    --muted: #5d6b79;
+    --line: #dde3ea;
+    --accent: #0b6e8a;
+    --accent-dark: #084f63;
+    --navy: #12303d;
+    --bad: #b42318;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; color: var(--ink); }
+  /* Barre d'onglets : Carte | Supervision */
+  #topbar {
+    position: absolute; top: 0; left: 0; right: 0; height: 48px; z-index: 1500;
+    display: flex; align-items: center; gap: 18px; padding: 0 16px;
+    background: var(--navy); color: #fff;
+  }
+  #topbar .brand { font-weight: 700; letter-spacing: .06em; }
+  #topbar .brand small { font-weight: 400; letter-spacing: 0; opacity: .75; margin-left: 8px; }
+  #tabs { display: flex; gap: 4px; height: 100%; }
+  #tabs button {
+    height: 100%; padding: 0 14px; font: inherit; font-weight: 600; cursor: pointer;
+    color: #b9cbd4; background: none; border: 0; border-bottom: 3px solid transparent;
+  }
+  #tabs button[aria-selected="true"] { color: #fff; border-bottom-color: #4fc3e0; }
+  #tabs button:focus-visible { outline: 2px solid #4fc3e0; outline-offset: -2px; }
+  .view { position: absolute; top: 48px; left: 0; right: 0; bottom: 0; }
+  .view[hidden] { display: none; }
+  #map { position: absolute; inset: 0; background: #eef1f4; }
+  #map .leaflet-tile-pane { filter: grayscale(.7) brightness(1.04) contrast(.9); }
+
+  /* Fil d'Ariane : France › région › département › parc */
+  #nav {
+    position: absolute; z-index: 1000; top: 12px; left: 344px; right: 60px;
+    display: flex; align-items: center; gap: 8px; pointer-events: none;
+  }
+  #nav > * { pointer-events: auto; }
+  #back, #crumbs {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    box-shadow: 0 2px 10px rgba(23, 33, 43, .15);
+  }
+  #back { padding: 7px 12px; font: inherit; font-weight: 600; cursor: pointer; color: var(--accent-dark); }
+  #back:hover { background: #eef6f8; }
+  #crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px 10px; min-height: 36px; }
+  #crumbs button {
+    font: inherit; cursor: pointer; color: var(--accent); background: none; border: 0; padding: 2px 4px;
+    border-radius: 4px; text-decoration: underline; text-underline-offset: 2px;
+  }
+  #crumbs button:hover { background: #eef6f8; }
+  #crumbs [aria-current] { font-weight: 700; padding: 2px 4px; }
+  #crumbs .sep { color: var(--muted); }
+
+  #panel {
+    position: absolute; z-index: 1000; top: 12px; left: 12px; bottom: 12px; width: 320px;
+    display: flex; flex-direction: column;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 4px 18px rgba(23, 33, 43, .18);
+  }
+  #panel-top { padding: 12px 14px 0; }
+  #panel-body { flex: 1; overflow: auto; padding: 4px 14px 8px; }
+  #panel-foot { border-top: 1px solid var(--line); padding: 8px 14px; font-size: 12px; }
+  #panel-foot summary { cursor: pointer; color: var(--muted); }
+  #panel h1 { font-size: 18px; margin: 6px 0 0; line-height: 1.25; }
+  #panel .sub { color: var(--muted); font-size: 12.5px; margin-bottom: 10px; }
+  .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 0 4px; }
+
+  .stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+  .stat { border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; background: #f8fafb; }
+  .stat b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stat span { color: var(--muted); font-size: 11px; line-height: 1.2; display: block; }
+  #search {
+    width: 100%; padding: 8px 10px; font: inherit; color: inherit;
+    border: 1px solid var(--line); border-radius: 8px;
+  }
+  #search:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .hint { margin: 0 0 10px; padding: 7px 10px; border-radius: 8px; font-size: 12.5px; background: #eef6f8; color: #0a4d61; }
+
+  .list { list-style: none; margin: 0; padding: 0; }
+  .list button {
+    width: 100%; display: flex; justify-content: space-between; gap: 10px; align-items: baseline;
+    padding: 6px 6px; font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+    color: inherit; background: none; border: 0; border-bottom: 1px solid #eef1f4;
+  }
+  .list button:hover, .list button:focus-visible { background: #eef6f8; outline: none; }
+  .list .value { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 12px; }
+
+  .legend label { display: flex; align-items: center; gap: 8px; padding: 2px 0; cursor: pointer; font-size: 13px; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; flex: none; display: inline-block; vertical-align: middle; }
+  .legend .count { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .legend-title { font-size: 11.5px; color: var(--muted); margin-bottom: 3px; }
+  .scale { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11px; margin-bottom: 4px; }
+  .scale > span { display: inline-flex; align-items: center; gap: 4px; }
+  .swatch { width: 12px; height: 10px; border-radius: 2px; border: 1px solid rgba(0, 0, 0, .15); display: inline-block; }
+
+  .block { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .block h3 { font-size: 12px; margin: 0 0 4px; text-transform: uppercase; letter-spacing: .04em; color: var(--accent-dark); }
+  .block table, .popup table { border-collapse: collapse; font-size: 13px; }
+  .block td, .popup td { padding: 1px 0; vertical-align: top; }
+  .block td:first-child, .popup td:first-child { color: var(--muted); padding-right: 10px; }
+  .note { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: #fff7e0; color: #6b4e00; font-size: 12px; }
+  .muted { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+  .src { font-size: 10.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; white-space: nowrap; font-weight: 400; text-transform: none; letter-spacing: 0; }
+  .stale { font-size: 11px; font-weight: 600; color: #8a4b00; background: #fff1d6; border-radius: 4px; padding: 0 5px; white-space: nowrap; text-transform: none; letter-spacing: 0; }
+  .spark { display: flex; align-items: flex-end; gap: 8px; margin-top: 6px; font-size: 11px; color: var(--muted); }
+  .arrow { display: inline-block; vertical-align: -1px; }
+  .freshness { list-style: none; margin: 6px 0 0; padding: 0; }
+  .freshness li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px dashed var(--line); }
+  .freshness li span:first-child { color: var(--muted); }
+  #status {
+    position: absolute; z-index: 1100; inset: 0; display: grid; place-items: center;
+    background: rgba(255, 255, 255, .85); font-size: 15px;
+  }
+  .sup-attribution { margin-top: 28px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+
+  /* Étiquette au centre d'une zone : nom et trois chiffres clés */
+  .zone-icon { background: none; border: 0; }
+  .zone {
+    position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
+    padding: 3px 7px 4px; border-radius: 7px; cursor: pointer; white-space: nowrap; text-align: center;
+    background: rgba(255, 255, 255, .94); border: 1px solid rgba(18, 48, 61, .25);
+    box-shadow: 0 2px 8px rgba(23, 33, 43, .22);
+  }
+  .zone:hover { border-color: var(--navy); box-shadow: 0 3px 12px rgba(23, 33, 43, .35); }
+  .zone-name { font-weight: 700; font-size: 12px; color: var(--navy); }
+  .zone-kpis { display: flex; gap: 8px; justify-content: center; margin-top: 1px; }
+  .zone-kpis span { display: flex; flex-direction: column; align-items: center; font-size: 9.5px; color: var(--muted); line-height: 1.1; }
+  .zone-kpis b { font-size: 12.5px; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .zone.small { padding: 2px 6px; opacity: .85; }
+  .zone.collapsed .zone-kpis { display: none; }
+  .zone[hidden] { display: none; }
+  .zone.small .zone-name { font-size: 11px; }
+  .zone.small .zone-kpis b { font-size: 11px; }
+
+  .shape-tip { font-size: 12.5px; }
+  .popup h2 { font-size: 14px; margin: 0 0 6px; }
+  .farm-label {
+    background: rgba(255, 255, 255, .95); border: 1px solid var(--line); border-radius: 4px;
+    box-shadow: none; padding: 1px 6px; font-size: 12px; font-weight: 700; color: var(--ink);
+  }
+  .farm-label::before { display: none; }
+  @media (max-width: 760px) {
+    /* Au-dessus de l'attribution, qui reste lisible. */
+    #panel { width: auto; right: 12px; top: auto; bottom: 34px; height: 42%; }
+    .stats { gap: 6px; }
+    .stat b { font-size: 15px; }
+    #nav { left: 12px; }
+  }
+</style>
+</head>
+<body>
+<header id="topbar">
+  <div class="brand">VENTURI<small>éolien terrestre en France</small></div>
+  <nav id="tabs" role="tablist" aria-label="Vues">
+    <button type="button" role="tab" id="tab-map" aria-controls="view-map" aria-selected="true">Carte</button>
+    <button type="button" role="tab" id="tab-supervision" aria-controls="view-supervision" aria-selected="false" tabindex="-1">Supervision</button>
+  </nav>
+</header>
+
+<section id="view-map" class="view" role="tabpanel" aria-labelledby="tab-map">
+<div id="map"></div>
+
+<div id="nav">
+  <button type="button" id="back" hidden title="Remonter d'un niveau (Échap)">← Retour</button>
+  <nav id="crumbs" aria-label="Niveau affiché"></nav>
+</div>
+
+<aside id="panel">
+  <div id="panel-top">
+    <input id="search" list="farm-names" placeholder="Rechercher un parc…" autocomplete="off" aria-label="Rechercher un parc">
+    <datalist id="farm-names"></datalist>
+  </div>
+  <div id="panel-body"></div>
+  <details id="panel-foot">
+    <summary>Fraîcheur des données</summary>
+    <div id="freshness"></div>
+  </details>
+</aside>
+
+<div id="status">Chargement des données…</div>
+</section>
+
+<section id="view-supervision" class="view" role="tabpanel" aria-labelledby="tab-supervision" hidden>
+  <div class="sup">
+    <div id="supervision-content"><div class="empty">Chargement de la supervision…</div></div>
+    <footer class="sup-attribution" id="sup-attribution"></footer>
+  </div>
+</section>
+
+<aside id="drawer" hidden aria-labelledby="drawer-title">
+  <header><h3 id="drawer-title"></h3><button type="button" class="small" id="drawer-close">Fermer</button></header>
+  <div class="body" id="drawer-body"></div>
+</aside>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
+        integrity="sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO" crossorigin="anonymous"></script>
+<script src="static/supervision.js"></script>
+<script src="static/realtime.js"></script>
+<script src="static/map.js"></script>
+<script>
+// --- Onglets ------------------------------------------------------------------
+
+function selectTab(name) {
+  for (const tab of document.querySelectorAll("#tabs [role=tab]")) {
+    const selected = tab.id === `tab-${name}`;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+  }
+  if (name === "supervision") window.supervision.show();
+  else { window.supervision.hide(); window.carte.invalidate(); }
+  history.replaceState(null, "", name === "map" ? location.pathname : `#${name}`);
+}
+
+document.getElementById("tab-map").addEventListener("click", () => selectTab("map"));
+document.getElementById("tab-supervision").addEventListener("click", () => selectTab("supervision"));
+document.getElementById("tabs").addEventListener("keydown", event => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  const next = document.querySelector('#tabs [aria-selected="false"]');
+  next.focus();
+  selectTab(next.id.replace("tab-", ""));
+});
+if (location.hash === "#supervision") selectTab("supervision");
+
+window.carte.start();
+</script>
+</body>
+</html>

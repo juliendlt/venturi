@@ -1,6 +1,6 @@
 # 0008 – Adapter l'écriture au service par une simple fonction
 
-- **Statut** : Acceptée, complétée par [0017](0017-runners-par-plateforme.md) (emplacement des tables résolu par le runner, signature inchangée)
+- **Statut** : Remplacée par [0018](0018-simplification.md)
 - **Date** : 2026-11-16
 
 ## Contexte

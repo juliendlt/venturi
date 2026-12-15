@@ -1,0 +1,78 @@
+"""Lectures et écritures Spark : fichiers bruts (CSV, JSON Lines) et tables Delta.
+
+Une table est un dossier Delta désigné par son emplacement, sans catalogue.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from pyspark.sql import functions as F
+
+if TYPE_CHECKING:
+    from pyspark.sql import DataFrame, SparkSession
+    from pyspark.sql.types import StructType
+
+
+def read_csv(spark: SparkSession, uri: str, schema: StructType, sep: str = ",") -> DataFrame:
+    """Tous les CSV du dossier, avec leur schéma déclaré et la colonne `_source_file`.
+
+    FAILFAST : une ligne malformée fait échouer la lecture au lieu de devenir des null.
+    Un guillemet dans une valeur est doublé (`""`), comme dans les exports OREOL : sans
+    `escape='"'`, Spark garderait les guillemets dans la valeur, sans erreur.
+
+    `enforceSchema=false` : l'en-tête de chaque fichier est comparé au schéma. Une
+    colonne ajoutée, retirée ou déplacée par la source fait échouer la lecture, au
+    lieu de décaler les valeurs en silence.
+    """
+    df = spark.read.options(
+        header="true", sep=sep, mode="FAILFAST", quote='"', escape='"', encoding="UTF-8", enforceSchema="false"
+    ).schema(schema).csv(uri)
+    return df.select("*", F.col("_metadata.file_path").alias("_source_file"))
+
+
+def read_json_lines(spark: SparkSession, uri: str, schema: StructType) -> DataFrame:
+    """Tous les fichiers JSON Lines du dossier, avec la colonne `_source_file`."""
+    df = spark.read.options(mode="FAILFAST").schema(schema).json(uri)
+    return df.select("*", F.col("_metadata.file_path").alias("_source_file"))
+
+
+def read_delta(spark: SparkSession, uri: str) -> DataFrame:
+    return spark.read.format("delta").load(uri)
+
+
+class DataQualityError(Exception):
+    """Une table ne respecte pas sa clé. Le message est lisible tel quel."""
+
+
+def check_key(df: DataFrame, table: str, key: list[str]) -> None:
+    """Contrôle d'une table avant son écriture : au moins une ligne, et une clé
+    renseignée et unique. Une seule passe sur les données, en plus de l'écriture."""
+    key_is_null = F.lit(False)
+    for column in key:
+        key_is_null = key_is_null | F.col(column).isNull()
+    counts = df.agg(
+        F.count(F.lit(1)).alias("row_count"),
+        F.count_if(key_is_null).alias("null_key_count"),
+        # count_distinct ignore les lignes dont une colonne de la clé est nulle.
+        F.count_distinct(*[F.col(column) for column in key]).alias("key_count"),
+    ).first()
+    names = ", ".join(key)
+    if counts.row_count == 0:
+        raise DataQualityError(f"{table} : aucune ligne à écrire")
+    if counts.null_key_count:
+        raise DataQualityError(f"{table} : {counts.null_key_count} ligne(s) sans clé ({names})")
+    duplicates = counts.row_count - counts.key_count
+    if duplicates:
+        raise DataQualityError(f"{table} : {duplicates} ligne(s) en double sur la clé ({names})")
+
+
+def write_delta(df: DataFrame, uri: str) -> int | None:
+    """Remplace le contenu de la table (schéma compris) et retourne le nombre de lignes
+    écrites, lu dans l'historique Delta sans recalculer le DataFrame."""
+    from delta.tables import DeltaTable
+
+    df.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(uri)
+    metrics = DeltaTable.forPath(df.sparkSession, uri).history(1).select("operationMetrics").first()[0] or {}
+    rows = metrics.get("numOutputRows")
+    return int(rows) if rows is not None else None

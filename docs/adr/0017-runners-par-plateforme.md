@@ -1,6 +1,6 @@
 # 0017 – Un runner par plateforme d'exécution, interfaces rangées par thème
 
-- **Statut** : Proposée
+- **Statut** : Remplacée par [0018](0018-simplification.md)
 - **Date** : 2026-12-14
 - **Remplace** : [ADR 0013](0013-ports-et-adaptateurs.md) (ports et adaptateurs choisis
   par `config/platform.yaml`), et la plateforme de l'[ADR 0016](0016-hebergement-github-actions-s3.md)

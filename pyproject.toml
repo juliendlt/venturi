@@ -1,24 +1,21 @@
 [project]
 name = "venturi-data-prep"
 version = "0.1.0"
+description = "Préparation des données VENTURI : pertes de production éolienne et causes racines"
+readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "boto3>=1.44.19",
     "delta-spark>=4.4.1",
     "deltalake>=1.7.0",
-    "ipykernel>=7.4.0",
     "pyarrow>=26.0.1",
-    "pydantic>=2.14.3",
     "pyspark>=4.2.0",
-    "pyyaml>=6.0.3",
+    # Base des fuseaux horaires, absente de Windows : demandée par pyarrow et zoneinfo.
     "tzdata>=2026.6",
 ]
 
 [project.scripts]
-venturi = "venturi.main:main"
-venturi-map = "venturi.app.server:main"
-venturi-scheduler = "venturi.scheduler:main"
-venturi-export = "venturi.app.export:main"
+venturi = "venturi.cli:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -29,5 +26,18 @@ packages = ["src/venturi"]
 
 [dependency-groups]
 dev = [
+    "ipykernel>=7.4.0",
     "pytest>=9.2.0",
+    "ruff>=0.17.7",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+
+[tool.ruff.lint]
+# E, W : style ; F : erreurs ; I : ordre des imports ; UP : syntaxe à jour ; B : pièges courants.
+select = ["E", "W", "F", "I", "UP", "B"]

@@ -1,6 +1,6 @@
 # 0004 – Garder la config indépendante de l'environnement et du service
 
-- **Statut** : Acceptée, complétée par [0008](0008-ecriture-des-tables-par-une-fonction.md)
+- **Statut** : Remplacée par [0018](0018-simplification.md)
 - **Date** : 2026-11-14
 
 ## Contexte
