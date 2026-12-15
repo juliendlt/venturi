@@ -4,23 +4,25 @@ Préparation des données du projet **VENTURI** : analyse des pertes de producti
 éolienne et de leurs causes racines. Le besoin fonctionnel est décrit dans la
 [note de cadrage](docs/projet_VENTURI_cadrage.md).
 
-Les données suivent une architecture en médaillon :
+Les données suivent une architecture en médaillon. Une table est un chemin dans le
+lac, `<couche>/<table>` :
 
-| Zone | Rôle | Tables |
+| Couche | Rôle | Tables |
 |---|---|---|
-| `landing` | Fichiers bruts extraits des API, horodatés | `data/raw/<source>/` |
-| `bronze` | Copie fidèle des sources, toutes colonnes en chaîne | OREOL (parcs, aérogénérateurs), `odre_eco2mix_regional_tr`, `open_meteo_current` |
-| `silver` | Données typées et nettoyées, par entité métier | `wind_farm`, `wind_turbine`, `regional_energy`, `department_weather` |
-| `gold` | Tables d'analyse (dimensions, faits, agrégats) | `dim_wind_farm`, `dim_wind_turbine`, `agg_wind_turbine_department`, `agg_wind_turbine_region`, `fact_regional_energy_15min`, `fact_department_weather_15min` |
+| `raw` (landing) | Fichiers bruts extraits des API, horodatés | `raw/odre/eco2mix_regional/`, `raw/open_meteo/department_weather/` |
+| `bronze` | Copie fidèle des sources, toutes colonnes en chaîne | `wind_farm`, `wind_turbine`, `regional_energy`, `department_weather` |
+| `silver` | Données typées et nettoyées, colonnes en anglais | les mêmes |
+| `gold` | Tables d'analyse : dimensions, agrégats, faits croisés | `wind_farm`, `wind_turbine`, `wind_turbine_department`, `wind_turbine_region`, `regional_energy`, `department_weather` |
+| `monitoring` | Supervision : une ligne par étape exécutée | `runs` |
 
 ## Sources
 
 | Source | Contenu | Licence | Job |
 |---|---|---|---|
-| Registre OREOL | Parcs et aérogénérateurs : puissance, position, état | Licence Ouverte Etalab 2.0 | `oreol`, chaque jour |
+| Registre OREOL | Parcs et aérogénérateurs : puissance, position, état | Licence Ouverte Etalab 2.0 | `oreol`, à chaque commit (fichiers versionnés) |
 | [RTE eco2mix régional](https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-tr/) (ODRÉ) | Production par filière, consommation, taux de charge et de couverture éolien, par région et par quart d'heure | Licence Ouverte Etalab 2.0 | `eco2mix`, toutes les heures |
-| [Open-Meteo](https://open-meteo.com/) | Vent à 10 m et 100 m, rafales, direction, température, au centre des départements éoliens | CC BY 4.0 | `weather`, toutes les heures |
-| [france-geojson](https://github.com/gregoiredavid/france-geojson) | Contours simplifiés des régions | Licence Ouverte Etalab 2.0 | fichier versionné |
+| [Open-Meteo](https://open-meteo.com/) | Vent à 10 m et 100 m, rafales, direction, température, au centre des 96 départements métropolitains | CC BY 4.0 | `weather`, toutes les heures |
+| [france-geojson](https://github.com/gregoiredavid/france-geojson) | Contours simplifiés des régions et des départements | Licence Ouverte Etalab 2.0 | fichier versionné |
 
 Les sources du cadrage (SCADA La Haute Borne, réanalyse ERA5, prix ENTSO-E) sont la
 prochaine étape ([backlog](docs/backlog.md)).
@@ -33,156 +35,132 @@ prochaine étape ([backlog](docs/backlog.md)).
 ## Démarrage
 
 ```bash
-uv sync                          # installe l'environnement et les commandes
-uv run venturi --list            # pipelines et jobs disponibles
-uv run venturi --job oreol       # lance un job : tous ses pipelines, dans l'ordre
-uv run venturi --job eco2mix     # production RTE (après oreol)
-uv run venturi --job weather     # vent Open-Meteo (après oreol)
-uv run venturi --all             # lance tous les jobs de config/jobs.yaml
-uv run venturi-map               # carte et supervision : http://127.0.0.1:8050/
-uv run pytest                    # tests (sans Spark ni réseau)
+uv sync                               # installe l'environnement et la commande venturi
+uv run venturi run                    # lance tous les jobs : oreol, eco2mix, weather
+uv run venturi run eco2mix weather    # ou certains jobs (après un premier oreol)
+uv run venturi export                 # écrit la carte et la supervision dans _site/
+python -m http.server -d _site        # http://localhost:8000
+uv run pytest                         # tests (sans réseau)
+uv run ruff check                     # lint
 ```
 
-Un **job** (`config/jobs.yaml`) enchaîne les pipelines d'une source dans une seule
-session Spark. Si un pipeline échoue, les suivants du job sont marqués « non
-lancés » ; les autres jobs continuent. Un pipeline seul se lance aussi par son nom
-(`uv run venturi bronze.wind_farm`).
+Un **job** enchaîne les étapes d'une source (landing → bronze → silver → gold) dans
+une seule session Spark. Si une étape échoue, les suivantes du job sont enregistrées
+« non lancées » ; les autres jobs continuent, et la commande se termine en erreur.
 
-L'application a deux onglets :
+Le site a deux onglets :
 
 - **Carte** : navigation au clic, de la France aux régions, aux départements, aux
   parcs puis aux éoliennes ; chaque clic cadre la zone choisie, et le fil d'Ariane,
-  « Retour », Échap ou un dézoom remontent. Chaque région porte au centre sa
-  puissance et son nombre d'éoliennes en exploitation (OREOL), et son taux de charge
-  éolien (RTE), qui la colore. Chaque département porte sa puissance, ses éoliennes
-  et le vent à 100 m (Open-Meteo), qui le colore. Le panneau détaille le niveau
-  affiché : production RTE et courbe des 24 dernières heures pour une région, vent
-  pour un département, fiche d'un parc. Chaque chiffre porte sa source et sa date.
-- **Supervision** : runs des dernières 24 heures, erreurs, dernier état de chaque
-  pipeline, historique et logs d'un run, fraîcheur des sources et des tables.
+  « Retour », Échap ou un dézoom remontent. Chaque région porte sa puissance et son
+  nombre d'éoliennes en exploitation (OREOL), et son taux de charge éolien (RTE), qui
+  la colore. Chaque département porte sa puissance, ses éoliennes et le vent à 100 m
+  (Open-Meteo), qui le colore. Le panneau détaille le niveau affiché : production RTE
+  et courbe des 24 dernières heures pour une région, vent pour un département, fiche
+  d'un parc. Chaque chiffre porte sa source et sa date.
+- **Supervision** : étapes des dernières 24 heures, erreurs, dernier état et
+  historique de chaque étape, fraîcheur des sources et des tables, lien vers les logs
+  de l'exécution GitHub Actions.
 
-L'application lit les tables Delta sans Spark (`deltalake`) et les relit dès que
-leur version change : pas besoin de la redémarrer après un job.
+## Qualité des données
 
-En local, Spark tourne sur le poste avec Delta et les tables sont écrites sous
-`data/<zone>/`. Sur un runtime Databricks, elles sont écrites dans Unity Catalog
-sous leur nom complet (`venturi.bronze.wind_farm`, …).
+- **Schémas déclarés** : le bronze lit chaque fichier avec un schéma écrit colonne par
+  colonne. L'en-tête d'un CSV est comparé à ce schéma, et une ligne malformée fait
+  échouer la lecture (`FAILFAST`).
+- **Conversions strictes** : en silver, une valeur qui ne se convertit pas fait
+  échouer l'étape (mode ANSI) au lieu de devenir null.
+- **Clé contrôlée** : chaque table silver et gold déclare sa clé. Une table vide, une
+  clé absente ou en double fait échouer l'étape avant l'écriture ; la table
+  précédente reste en place et l'échec apparaît dans la supervision.
+- **Fraîcheur** : la supervision signale une source dont la donnée la plus récente
+  dépasse son seuil.
+
+## Réglages
+
+Ce qu'on ajuste sans toucher au code est dans [`config/venturi.toml`](config/venturi.toml) :
+
+| Section | Réglages |
+|---|---|
+| `[environments.<nom>]` | bucket, région, endpoint et préfixe S3 ; sans bucket, données sous `data/`. Chaque environnement est un choix de `--env` |
+| `[http]` | délai maximal, nombre de tentatives, attente entre deux tentatives |
+| `[sources.<source>]` | fenêtre d'extraction, rétention de la landing, seuil de fraîcheur |
+| `[site]` | longueur de la courbe de production |
+
+Le niveau des logs Spark est dans `config/log4j2-spark.properties`. Les tables, les
+schémas et les jobs restent dans le code ; les clés S3 restent des variables
+d'environnement.
 
 ## Architecture
 
-Vue détaillée, avec diagrammes de l'architecture, du lignage des données et de leur
-utilisation : [docs/architecture.md](docs/architecture.md).
+Vue détaillée, avec diagrammes : [docs/architecture.md](docs/architecture.md).
+Décision de structure : [ADR 0018](docs/adr/0018-simplification.md).
 
-Runners et interfaces ([ADR 0017](docs/adr/0017-runners-par-plateforme.md)) : chaque
-frontière technique a une classe abstraite rangée avec ses implémentations
-(`landing/`, `monitoring/`, `source/`, `tables/`). Un runner par plateforme
-(`src/venturi/runners/`), choisi par l'argument `--env local|github` de chaque
-commande, les assemble et exécute les pipelines.
+```
+src/venturi/
+  cli.py              commande venturi : run et export
+  jobs.py             jobs : liste ordonnée des étapes de chaque source
+  core/               socle technique, sans règle métier
+    settings.py       lecture de config/venturi.toml, emplacement des données
+    context.py        ce que reçoit chaque étape : spark, landing, read, write
+    landing.py        dépôt des fichiers bruts, local ou S3
+    http_client.py    requêtes HTTP vers les sources
+    lake.py           lecture des fichiers bruts, lecture et écriture Delta
+    spark.py          session Spark
+    monitoring.py     table de supervision monitoring/runs
+  sources/<source>/   __init__.py (métadonnées), landing.py, bronze.py, silver.py, gold.py
+  site/               export statique : jeux de données, supervision, page Leaflet
+```
 
-| Interface | Rôle | Implémentation sur la VM |
-|---|---|---|
-| `SourceClient` | Extraire une source externe | HTTP (urllib, nouvelles tentatives) |
-| `LandingStore` | Déposer les fichiers bruts | Disque local, `data/raw/` |
-| `RunStore` | Supervision : runs, lignes, logs | SQLite, `data/monitoring/venturi.db` |
-| `TableReader` | Lecture des tables par l'application | `deltalake` (delta-rs) |
-
-Toute la configuration est dans `config/` : tables (`tables.yaml`), fichiers et
-sources (`landing.yaml`), jobs et fréquences (`jobs.yaml`). Les implémentations, le
-serveur et le planificateur sont réglés par le runner de chaque plateforme
-(`src/venturi/runners/`).
+Chaque étape est une fonction `étape(ctx) -> lignes écrites`. Les transformations
+sont des fonctions pures `transform(df) -> df`. Une landing ne lit rien d'une autre
+source : les croisements entre sources se font en gold.
 
 ## Publier avec GitHub Actions
 
 La carte publiée (https://juliendlt.github.io/venturi/) est produite par le workflow
-`.github/workflows/pipelines.yml`, toutes les heures (ADR 0016) :
+`.github/workflows/pipelines.yml` :
 
-1. `venturi-scheduler --once --env github` récupère la base de supervision sur le
-   stockage objet, lance les jobs dus, puis renvoie la base ;
-2. `venturi-export _site --env github` écrit la carte et la supervision en site statique, publié
-   sur GitHub Pages.
+- toutes les heures : `venturi run eco2mix weather --env github` ;
+- à chaque poussée sur `master` et à la demande : les tests, puis `venturi run --env github` ;
+- puis `venturi export --env github`, publié sur GitHub Pages.
 
 Les tables Delta, la landing et la supervision sont sur Backblaze B2, par son API
-compatible S3 (`GithubRunner`, choisi par `--env github`).
+compatible S3.
 
 Mise en place, une fois :
 
 1. Créer un compte [Backblaze B2](https://www.backblaze.com/cloud-storage), puis un
    bucket privé. Reporter son nom, sa région et son endpoint S3 (affichés sur la
-   page du bucket, par exemple `s3.eu-central-003.backblazeb2.com`) dans le
-   `S3Settings` de `GithubRunner` (`src/venturi/runners/github.py`).
+   page du bucket, par exemple `s3.eu-central-003.backblazeb2.com`) dans
+   la section `[environments.github]` de `config/venturi.toml`.
 2. Créer une *Application Key* limitée à ce bucket, en lecture et écriture.
 3. Dans le dépôt GitHub, *Settings → Secrets and variables → Actions*, ajouter
    `B2_KEY_ID` (keyID) et `B2_APPLICATION_KEY` (applicationKey).
 4. *Settings → Pages* : source « GitHub Actions ».
 5. Lancer le workflow « Pipelines et carte » à la main (*Actions → Run workflow*).
 
-Pour tester la même plateforme depuis un poste :
+Pour voir les mêmes données depuis un poste (lecture seule) :
 
 ```bash
 export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
-uv run venturi --job oreol --env github
-uv run venturi-export _site --env github && python -m http.server -d _site 8000
+uv run venturi export --env github && python -m http.server -d _site
 ```
+
+Les tables sur S3 n'ont pas de verrou : seul le workflow, qui ne tourne qu'une fois à
+la fois, y écrit. Depuis un poste, `venturi run --env github` est refusé sans
+`--force`, à n'utiliser qu'après avoir vérifié qu'aucun workflow ne tourne.
 
 GitHub désactive les workflows planifiés après 60 jours sans activité sur le
 dépôt : les réactiver depuis l'onglet *Actions*.
 
-## Déployer sur une VM
+## Ajouter une source
 
-Sur une VM Linux (Debian, Ubuntu) avec Java 21 et [uv](https://docs.astral.sh/uv/) :
-
-```bash
-sudo useradd --system --create-home --home-dir /opt/venturi venturi
-sudo -u venturi git clone https://github.com/juliendlt/venturi.git /opt/venturi
-cd /opt/venturi && sudo -u venturi uv sync --frozen
-sudo cp deploy/venturi-scheduler.service deploy/venturi-map.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now venturi-scheduler venturi-map
-journalctl -u venturi-scheduler -f      # suivre le planificateur
-```
-
-- `venturi-scheduler` lance chaque job de `config/jobs.yaml` à sa fréquence
-  (`every_minutes`), l'un après l'autre. Il relit la config à chaque tour : un job
-  ajouté est pris en compte sans redémarrage. Après un redémarrage de la VM, il
-  reprend à partir des dates de la supervision.
-- `venturi-map` écoute sur `127.0.0.1:8050`. Pour l'ouvrir sur Internet, placer un
-  proxy (nginx, Caddy) qui porte HTTPS et l'authentification : l'application n'en a
-  pas.
-- Adapter `User`, `WorkingDirectory` et `JAVA_HOME` dans les fichiers de
-  `deploy/` si besoin.
-
-## Organisation
-
-```
-config/tables.yaml     tables du projet, par zone
-config/landing.yaml    fichiers bruts et extraction des sources, par source
-config/jobs.yaml       jobs : enchaînements de pipelines et fréquence
-deploy/                services systemd pour la VM
-data/raw/              fichiers bruts (versionnés)
-docs/adr/              décisions d'architecture
-src/venturi/
-  main.py              point d'entrée de la commande venturi
-  scheduler.py         planificateur (commande venturi-scheduler)
-  runners/             un runner par plateforme (local, github)
-  landing/ monitoring/ source/ tables/
-                       interfaces (base.py) et leurs implémentations
-  s3.py                stockage objet S3
-  app/                 carte et supervision (commande venturi-map)
-  core/                session Spark, contexte, lanceur, readers et writers, modèles
-  schema/              schémas Spark déclarés, par zone
-  pipeline/            pipelines, par zone, et leur registre
-```
-
-## Ajouter un pipeline
-
-1. Déclarer la table dans `config/tables.yaml`, en suivant la
-   [nomenclature](docs/adr/0002-nomenclature-des-tables.md).
-2. Pour une source brute, déclarer le fichier dans `config/landing.yaml` et son
-   schéma dans `src/venturi/schema/`.
-3. Écrire une classe héritant de `Pipeline` dans `src/venturi/pipeline/<zone>/`,
-   qui écrit avec `write_table`.
-4. L'ajouter au registre `src/venturi/pipeline/registry.py`, puis à un job de
-   `config/jobs.yaml`.
+1. Créer `src/venturi/sources/<source>/` : `__init__.py` avec sa `Source`, puis un
+   module par couche.
+2. Ajouter la `Source` à `SOURCES` (`sources/__init__.py`) et ses étapes à un job de
+   `src/venturi/jobs.py`.
+3. Pour l'afficher, ajouter son jeu de données à `site/export.py` et sa couche à la
+   page.
 
 Les skills Claude Code `nouvelle-source` et `nouveau-pipeline` (`.claude/skills/`)
 détaillent ces étapes.

@@ -1,83 +1,99 @@
-"""Pipelines landing, avec de faux adaptateurs : ni réseau ni Spark."""
+"""Landing locale et S3, et extraction des sources, sans réseau."""
 
 import json
-from collections import namedtuple
-from datetime import UTC, datetime
-from pathlib import Path
+import os
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from venturi.config import load_landing, load_tables
 from venturi.core.context import Context
-from venturi.core.run import RunRecorder
-from venturi.landing.local import LocalLandingStore
-from venturi.pipeline.landing.department_weather import to_json_lines
-from venturi.pipeline.landing.eco2mix_regional import (
-    LandingEco2mixRegional,
-    count_csv_rows,
-)
+from venturi.core.landing import LocalLanding, S3Landing
+from venturi.core.settings import S3
+from venturi.sources.eco2mix import landing as eco2mix_landing
+from venturi.sources.weather import landing as weather_landing
 
-Location = namedtuple("Location", "department_code latitude longitude")
+T0 = datetime(2026, 12, 14, 15, 40, 20, tzinfo=UTC)
 
 
-class FakeSource:
-    def __init__(self, content: bytes):
-        self.content = content
-        self.calls = []
+def test_local_landing_saves_timestamped_file_and_purges_old_ones(tmp_path):
+    landing = LocalLanding(tmp_path)
+    path = landing.save("odre/eco2mix_regional", b"a;b\n1;2\n", "csv", T0)
+    assert path.endswith("20261214T154020Z.csv")
+    old = landing.save("odre/eco2mix_regional", b"a;b\n", "csv", T0 - timedelta(days=5))
+    week_ago = (datetime.now(UTC) - timedelta(days=7)).timestamp()
+    os.utime(old, (week_ago, week_ago))
 
-    def fetch(self, url, params, label):
-        self.calls.append((url, dict(params), label))
-        return self.content
+    assert landing.purge("odre/eco2mix_regional", datetime.now(UTC) - timedelta(days=3)) == 1
+    assert [file.name for file in (tmp_path / "odre" / "eco2mix_regional").iterdir()] == ["20261214T154020Z.csv"]
+    assert landing.purge("absent", datetime.now(UTC)) == 0
 
 
-def _context(tmp_path: Path, store, source) -> Context:
-    import logging
+def test_s3_landing_saves_under_the_project_prefix_and_purges(fake_s3):
+    client = fake_s3
+    landing = S3Landing(S3(bucket="lake", region="r"), client)
+    path = landing.save("odre/eco2mix_regional", b"a\n1\n", "csv", T0)
 
-    return Context(
-        spark_provider=None, tables=load_tables(), landing=load_landing(), logger=logging.getLogger("venturi.test"),
-        project_root=tmp_path, run=RunRecorder(store, "r1"), source_client=source,
-        landing_store=LocalLandingStore(tmp_path),
-    )
+    assert path == "s3://lake/venturi/data/raw/odre/eco2mix_regional/20261214T154020Z.csv"
+    assert landing.spark_uri("odre/eco2mix_regional") == "s3a://lake/venturi/data/raw/odre/eco2mix_regional/"
+    assert landing.purge("odre/eco2mix_regional", datetime.now(UTC) - timedelta(days=1)) == 0
+    assert landing.purge("odre/eco2mix_regional", datetime.now(UTC) + timedelta(seconds=1)) == 1
+    assert client.objects == {}
 
 
 def test_count_csv_rows_ignores_bom_header_and_blank_lines():
-    assert count_csv_rows("﻿a;b\n1;2\n\n3;4\n".encode()) == 2
-    assert count_csv_rows(b"a;b\n") == 0
+    assert eco2mix_landing.count_csv_rows("\ufeffa;b\n1;2\n\n3;4\n".encode()) == 2
+    assert eco2mix_landing.count_csv_rows(b"a;b\n") == 0
 
 
-def test_eco2mix_landing_saves_file_with_config_params(tmp_path, store):
-    source = FakeSource(b"code_insee_region;eolien\n44;1200\n32;900\n")
-    context = _context(tmp_path, store, source)
-    LandingEco2mixRegional().run(context)
+def test_eco2mix_landing_saves_the_extraction(monkeypatch, local_settings):
+    calls = []
+    monkeypatch.setattr(eco2mix_landing, "http_get", lambda url, params, label: calls.append(params) or b"a;b\n1;2\n3;4\n")
+    ctx = Context(local_settings)
 
-    url, params, label = source.calls[0]
-    assert "eco2mix-regional-tr" in url
-    assert params["delimiter"] == ";"
-    files = list((tmp_path / "data/raw/odre/eco2mix_regional").glob("*.csv"))
-    assert len(files) == 1
-    assert context.run.rows_written == 2
+    assert eco2mix_landing.regional_energy(ctx) == 2
+    assert calls[0]["delimiter"] == ";"
+    assert len(list((local_settings.data_dir / "raw" / "odre" / "eco2mix_regional").iterdir())) == 1
 
 
-def test_eco2mix_empty_response_keeps_previous_files(tmp_path, store):
-    landing = LocalLandingStore(tmp_path)
-    landing.save("data/raw/odre/eco2mix_regional/", b"h\n1\n", "csv", datetime.now(UTC))
-    LandingEco2mixRegional().run(_context(tmp_path, store, FakeSource(b"code_insee_region;eolien\n")))
-    assert len(landing.list_files("data/raw/odre/eco2mix_regional/")) == 1
+def test_eco2mix_empty_response_saves_nothing(monkeypatch, local_settings):
+    monkeypatch.setattr(eco2mix_landing, "http_get", lambda url, params, label: b"a;b\n")
+    assert eco2mix_landing.regional_energy(Context(local_settings)) == 0
+    assert not (local_settings.data_dir / "raw" / "odre" / "eco2mix_regional").exists()
 
 
-def test_weather_lines_pair_each_location_with_its_response():
-    locations = [Location("08", 49.6, 4.6), Location("57", 49.0, 6.6)]
-    payload = [{"current": {"wind_speed_100m": 7.1}}, {"current": {"wind_speed_100m": 9.4}, "location_id": 1}]
-    lines = [json.loads(line) for line in to_json_lines(locations, payload, "Open-Meteo")]
-    assert [line["department_code"] for line in lines] == ["08", "57"]
-    assert lines[1]["response"]["current"]["wind_speed_100m"] == 9.4
+def test_weather_points_are_the_96_metropolitan_departments():
+    points = weather_landing.load_points()
+    assert len(points) == 96
+    assert {"01", "2A", "2B", "95"} <= {point["department_code"] for point in points}
+    assert all(41 < float(point["latitude"]) < 52 and -6 < float(point["longitude"]) < 10 for point in points)
+    assert len({point["region_code"] for point in points}) == 13
 
 
-def test_weather_single_location_object_response():
-    lines = to_json_lines([Location("08", 49.6, 4.6)], {"current": {}}, "Open-Meteo")
-    assert len(lines) == 1
+def test_weather_landing_queries_every_point_without_reading_the_lake(monkeypatch, local_settings):
+    points = weather_landing.load_points()
+    sent = {}
+
+    def fake_get(url, params, label):
+        sent.update(params)
+        return json.dumps([{"current": {"wind_speed_100m": i}} for i in range(len(points))]).encode()
+
+    monkeypatch.setattr(weather_landing, "http_get", fake_get)
+    assert weather_landing.department_weather(Context(local_settings)) == 96
+    assert len(sent["latitude"].split(",")) == 96
+
+    folder = local_settings.data_dir / "raw" / "open_meteo" / "department_weather"
+    lines = next(folder.iterdir()).read_text(encoding="utf-8").splitlines()
+    first = json.loads(lines[0])
+    assert first["department_code"] == "01" and first["region_code"] == "84"
+    assert first["response"]["current"]["wind_speed_100m"] == 0
+
+
+def test_weather_single_point_object_response():
+    points = [{"department_code": "08", "region_code": "44", "latitude": "49.6", "longitude": "4.6"}]
+    assert json.loads(weather_landing.to_json_lines(points, {"current": {}})[0])["department_code"] == "08"
 
 
 def test_weather_response_count_mismatch_fails():
+    points = [{"department_code": "08", "region_code": "44", "latitude": "49.6", "longitude": "4.6"}] * 2
     with pytest.raises(ValueError, match="1 réponses reçues pour 2 points"):
-        to_json_lines([Location("08", 1, 1), Location("57", 2, 2)], [{}], "Open-Meteo")
+        weather_landing.to_json_lines(points, [{}])

@@ -2,6 +2,7 @@
 
 - **Statut** : Proposée
 - **Date** : 2026-11-18
+- **Mise à jour** : depuis l'[ADR 0018](0018-simplification.md), la transformation est dans `sources/<source>/silver.py` et la table est écrite par `ctx.write` (plus de `write_table`). La règle reste en vigueur.
 
 ## Contexte
 

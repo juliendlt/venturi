@@ -2,6 +2,7 @@
 
 - **Statut** : Acceptée
 - **Date** : 2026-11-16
+- **Mise à jour** : depuis l'[ADR 0018](0018-simplification.md), le schéma est déclaré dans `sources/<source>/bronze.py` et lu par `lake.read_csv` / `lake.read_json_lines` (plus de `tables.yaml` ni de `CsvReader`). La règle reste en vigueur.
 
 ## Contexte
 

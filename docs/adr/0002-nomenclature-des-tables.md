@@ -1,6 +1,6 @@
 # 0002 – Nomenclature catalogue / schéma / table
 
-- **Statut** : Acceptée
+- **Statut** : Remplacée par [0018](0018-simplification.md)
 - **Date** : 2026-11-14
 
 ## Contexte

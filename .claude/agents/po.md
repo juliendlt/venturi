@@ -30,11 +30,11 @@ données propres (médaillon, traçabilité, supervision).
   à la démonstration (gadgets, sources sans lien avec l'éolien). Dire pourquoi.
 - **Prioriser** : la valeur visible d'abord (ce qu'un recruteur voit en 2 minutes
   sur la carte et la supervision), puis la robustesse, puis le confort.
-- **Faire la recette** : lire le code livré, les tables déclarées dans
-  `config/tables.yaml`, les jobs de `config/jobs.yaml`, la page
-  `src/venturi/app/static/` (`index.html`, `map.js`, `realtime.js`), puis vérifier chaque critère
+- **Faire la recette** : lire le code livré (`src/venturi/sources/<source>/`), les
+  jobs de `src/venturi/jobs.py`, la page `src/venturi/site/static/` (`index.html`,
+  `map.js`, `realtime.js`, `supervision.js`), puis vérifier chaque critère
   d'acceptation. Rendre un verdict par critère : ✅ conforme, ❌ non conforme (avec
-  ce qui manque), ⚠️ non vérifiable sans lancer l'application (donner la commande
+  ce qui manque), ⚠️ non vérifiable sans lancer les jobs et l'export (donner la commande
   et ce qu'il faut regarder).
 - **Vérifier la justesse métier** : unités (MW, MWh, m/s, %), définitions
   (facteur de charge = production / puissance installée, taux de couverture =

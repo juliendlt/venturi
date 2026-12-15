@@ -1,0 +1,128 @@
+"""Jobs et exécution des étapes, sans Spark ni réseau."""
+
+from datetime import UTC, datetime
+
+from venturi import jobs
+from venturi.cli import may_write, parse_args, run
+from venturi.core.monitoring import load_runs, log_url, save_runs
+
+LAYERS = ["landing", "bronze", "silver", "gold"]
+
+
+def test_step_names_are_unique_and_follow_source_layer_table():
+    names = jobs.all_step_names()
+    assert len(names) == len(set(names))
+    assert "eco2mix.silver.regional_energy" in names
+    for name in names:
+        source, layer, _table = name.split(".")
+        assert source in jobs.JOBS and layer in LAYERS
+
+
+def test_each_job_runs_its_own_source_in_layer_order():
+    for job, steps in jobs.JOBS.items():
+        names = [jobs.step_name(step) for step in steps]
+        assert {name.split(".")[0] for name in names} == {job}
+        layers = [LAYERS.index(name.split(".")[1]) for name in names]
+        assert layers == sorted(layers), f"job {job} : couches dans le désordre"
+
+
+def _fake_job(monkeypatch):
+    def landing(ctx):
+        return 10
+
+    def bronze(ctx):
+        raise ValueError("colonne puissance_mw invalide\nTrace Java…")
+
+    def silver(ctx):
+        raise AssertionError("ne doit pas être lancé")
+
+    for step, layer in ((landing, "landing"), (bronze, "bronze"), (silver, "silver")):
+        step.__module__ = f"venturi.sources.fake.{layer}"
+        step.__name__ = "table"
+    monkeypatch.setitem(jobs.JOBS, "fake", [landing, bronze, silver])
+
+
+def test_job_stops_after_a_failure_and_skips_the_following_steps(monkeypatch):
+    _fake_job(monkeypatch)
+    runs = []
+    jobs.run_job("fake", ctx=None, execution_id="e1", runs=runs)
+
+    assert [(run.step, run.status) for run in runs] == [
+        ("fake.landing.table", "success"), ("fake.bronze.table", "failed"), ("fake.silver.table", "skipped"),
+    ]
+    assert runs[0].rows == 10
+    assert runs[1].error == "ValueError : colonne puissance_mw invalide"
+    assert runs[2].error == "Non lancé : fake.bronze.table en échec"
+
+
+def test_run_records_every_step_in_the_runs_table(monkeypatch, local_settings):
+    _fake_job(monkeypatch)
+    monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    monkeypatch.setenv("GITHUB_RUN_ID", "42")
+
+    assert run(["fake"], local_settings) is False
+    recorded = load_runs(local_settings)
+    assert {row["step"]: row["status"] for row in recorded} == {
+        "fake.landing.table": "success", "fake.bronze.table": "failed", "fake.silver.table": "skipped",
+    }
+    assert {row["log_url"] for row in recorded} == {"https://github.com/owner/repo/actions/runs/42"}
+
+
+def test_runs_accumulate_and_come_back_most_recent_first(local_settings):
+    first = jobs.StepRun("e1", "j", "j.gold.t", "success", datetime(2026, 12, 1, tzinfo=UTC), datetime(2026, 12, 1, tzinfo=UTC), 5)
+    second = jobs.StepRun("e2", "j", "j.gold.t", "failed", datetime(2026, 12, 2, tzinfo=UTC), datetime(2026, 12, 2, tzinfo=UTC), error="x")
+    assert load_runs(local_settings) == []
+    save_runs([first], local_settings)
+    save_runs([second], local_settings)
+    assert [row["execution_id"] for row in load_runs(local_settings)] == ["e2", "e1"]
+
+
+def test_error_messages_are_redacted():
+    message = jobs.summarize(RuntimeError("GET https://api?token=abc123&x=1 : Authorization: Bearer s3cr3t"))
+    assert "abc123" not in message and "s3cr3t" not in message
+    assert "token=***" in message
+
+
+def test_steps_finished_before_an_interruption_are_kept(monkeypatch):
+    def landing(ctx):
+        return 1
+
+    def bronze(ctx):
+        raise KeyboardInterrupt
+
+    for step, layer in ((landing, "landing"), (bronze, "bronze")):
+        step.__module__ = f"venturi.sources.fake.{layer}"
+        step.__name__ = "table"
+    monkeypatch.setitem(jobs.JOBS, "fake", [landing, bronze])
+    runs = []
+    try:
+        jobs.run_job("fake", ctx=None, execution_id="e1", runs=runs)
+    except KeyboardInterrupt:
+        pass
+    assert [run.step for run in runs] == ["fake.landing.table"]
+
+
+def test_log_url_is_absent_outside_ci(monkeypatch):
+    monkeypatch.delenv("GITHUB_RUN_ID", raising=False)
+    assert log_url() is None
+
+
+def test_cli_rejects_an_unknown_job():
+    import pytest
+
+    assert parse_args(["run"]).jobs == []
+    assert parse_args(["run", "eco2mix", "--env", "github"]).env == "github"
+    with pytest.raises(SystemExit):
+        parse_args(["run", "inconnu"])
+
+
+def test_only_github_actions_writes_to_s3_unless_forced(monkeypatch, local_settings):
+    from venturi.core.settings import GITHUB
+
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    assert may_write(local_settings, force=False)
+    assert not may_write(GITHUB, force=False)
+    assert may_write(GITHUB, force=True)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert may_write(GITHUB, force=False)

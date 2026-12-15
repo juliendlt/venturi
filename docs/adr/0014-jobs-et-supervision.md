@@ -1,6 +1,6 @@
 # 0014 – Jobs déclarés en config et supervision des runs
 
-- **Statut** : Proposée
+- **Statut** : Remplacée par [0018](0018-simplification.md)
 - **Date** : 2026-12-05
 
 ## Contexte

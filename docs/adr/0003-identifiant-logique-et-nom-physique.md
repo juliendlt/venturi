@@ -1,6 +1,6 @@
 # 0003 – Séparer l'identifiant logique du nom physique d'une table
 
-- **Statut** : Acceptée
+- **Statut** : Remplacée par [0018](0018-simplification.md)
 - **Date** : 2026-11-14
 
 ## Contexte

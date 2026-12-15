@@ -1,40 +1,51 @@
+"""Context : ce dont une étape a besoin pour s'exécuter, construit par la commande."""
+
 from __future__ import annotations
 
-import logging
-from dataclasses import dataclass
-from pathlib import Path
+from functools import cached_property
 from typing import TYPE_CHECKING
 
-from .model.landing_model import LandingsModel
-from .model.table_model import TablesModel
+from . import lake
+from .landing import Landing, make_landing
 
 if TYPE_CHECKING:
-    from pyspark.sql import SparkSession
+    from pyspark.sql import DataFrame, SparkSession
 
-    from ..landing.base import LandingStore
-    from ..source.base import SourceClient
-    from .run import RunRecorder
-    from .spark import SparkProvider
+    from .settings import Settings
 
 
-@dataclass(frozen=True)
 class Context:
-    """Tout ce dont un pipeline a besoin pour s'exécuter. Créé par le lanceur.
+    """Réglages, landing et session Spark partagés par les étapes d'une exécution.
 
-    Les adaptateurs (`source_client`, `landing_store`) sont choisis par le runner de la plateforme ;
-    le pipeline ne connaît que leur port.
+    La session Spark est créée au premier accès : une extraction n'en a pas besoin.
     """
 
-    spark_provider: SparkProvider
-    tables: TablesModel
-    landing: LandingsModel
-    logger: logging.Logger
-    project_root: Path
-    run: RunRecorder
-    source_client: SourceClient
-    landing_store: LandingStore
+    def __init__(self, settings: Settings, landing: Landing | None = None, app_name: str = "venturi"):
+        self.settings = settings
+        self.landing = landing or make_landing(settings)
+        self.app_name = app_name
 
-    @property
+    @cached_property
     def spark(self) -> SparkSession:
-        """Session Spark, créée au premier accès et partagée par le job."""
-        return self.spark_provider.get()
+        from .spark import build_spark
+
+        return build_spark(self.app_name, self.settings.s3)
+
+    def read(self, table: str) -> DataFrame:
+        """Lit une table du lac : `silver/regional_energy`."""
+        return lake.read_delta(self.spark, self.settings.spark_uri(table))
+
+    def write(self, df: DataFrame, table: str, key: list[str] | None = None) -> int | None:
+        """Remplace une table du lac ; retourne le nombre de lignes écrites.
+
+        `key` est la clé de la table (silver et gold) : si elle est vide, absente ou en
+        double dans `df`, l'étape échoue et la table en place n'est pas remplacée.
+        """
+        if key:
+            lake.check_key(df, table, key)
+        return lake.write_delta(df, self.settings.spark_uri(table))
+
+    def stop(self) -> None:
+        if "spark" in self.__dict__:
+            self.spark.stop()
+            del self.__dict__["spark"]

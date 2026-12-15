@@ -1,6 +1,6 @@
 # 0015 – Sources temps réel : RTE eco2mix, Open-Meteo et contours des régions
 
-- **Statut** : Proposée
+- **Statut** : Proposée ; points météo et dépôt des fichiers versionnés remplacés par [0018](0018-simplification.md)
 - **Date** : 2026-12-05
 
 ## Contexte
