@@ -76,8 +76,8 @@ Java 17 en local ; la CI les exécute.
   (environnements S3, délais et reprises HTTP, fenêtre d'extraction, rétention de la
   landing, seuils de fraîcheur), lu une fois dans `core/settings.py` (`CONFIG`). Les
   tables, les schémas et les jobs restent dans le code.
-- Supervision : `cli.run` enregistre chaque étape dans la table Delta
-  `monitoring/runs` (`core/monitoring.py`, sans Spark). L'export en fait
+- Supervision : `cli.run` enregistre chaque étape dans un fichier JSON Lines par mois,
+  `monitoring/runs/<année>-<mois>.jsonl` (`core/monitoring.py`, sans Spark, ADR 0019). L'export en fait
   `api/monitoring.json` pour l'onglet Supervision.
 
 ## Structure
@@ -98,7 +98,7 @@ src/venturi/core/           socle technique, sans règle métier :
   http_client.py            requêtes HTTP vers les sources, avec reprises
   lake.py                   lecture des fichiers bruts et des tables Delta, écriture
   spark.py                  création de la session Spark
-  monitoring.py             table de supervision monitoring/runs
+  monitoring.py             supervision : fichiers mensuels monitoring/runs/
 src/venturi/sources/        une source par dossier, un module par couche
 src/venturi/site/           export statique : jeux de données, supervision, page Leaflet
 tests/                      tests pytest, sans réseau (Spark seulement pour les transformations)

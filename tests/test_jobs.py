@@ -72,10 +72,35 @@ def test_run_records_every_step_in_the_runs_table(monkeypatch, local_settings):
 def test_runs_accumulate_and_come_back_most_recent_first(local_settings):
     first = jobs.StepRun("e1", "j", "j.gold.t", "success", datetime(2026, 12, 1, tzinfo=UTC), datetime(2026, 12, 1, tzinfo=UTC), 5)
     second = jobs.StepRun("e2", "j", "j.gold.t", "failed", datetime(2026, 12, 2, tzinfo=UTC), datetime(2026, 12, 2, tzinfo=UTC), error="x")
-    assert load_runs(local_settings) == []
+    now = datetime(2026, 12, 15, tzinfo=UTC)
+    assert load_runs(local_settings, now) == []
     save_runs([first], local_settings)
     save_runs([second], local_settings)
-    assert [row["execution_id"] for row in load_runs(local_settings)] == ["e2", "e1"]
+    recorded = load_runs(local_settings, now)
+    assert [row["execution_id"] for row in recorded] == ["e2", "e1"]
+    assert recorded[1]["started_at"] == datetime(2026, 12, 1, tzinfo=UTC) and recorded[1]["rows"] == 5
+    assert (local_settings.data_dir / "monitoring" / "runs" / "2026-12.jsonl").is_file()
+
+
+def test_runs_are_kept_in_one_file_per_month_on_s3_and_old_months_are_not_read(fake_s3):
+    from venturi.core.settings import GITHUB
+
+    def step_run(execution, day):
+        return jobs.StepRun(execution, "j", "j.gold.t", "success", day, day, 5)
+
+    save_runs([step_run("e1", datetime(2026, 8, 30, tzinfo=UTC))], GITHUB, fake_s3)
+    save_runs([step_run("e2", datetime(2026, 11, 30, 23, 0, tzinfo=UTC))], GITHUB, fake_s3)
+    save_runs([step_run("e3", datetime(2026, 12, 1, tzinfo=UTC)), step_run("e3", datetime(2026, 12, 1, 0, 1, tzinfo=UTC))], GITHUB, fake_s3)
+    save_runs([step_run("e4", datetime(2026, 12, 2, tzinfo=UTC))], GITHUB, fake_s3)
+
+    assert sorted(key for _, key in fake_s3.objects) == [
+        "venturi/data/monitoring/runs/2026-08.jsonl",
+        "venturi/data/monitoring/runs/2026-11.jsonl",
+        "venturi/data/monitoring/runs/2026-12.jsonl",
+    ]
+    recorded = load_runs(GITHUB, datetime(2026, 12, 15, tzinfo=UTC), fake_s3)
+    # Octobre à décembre sont relus : août ne l'est plus.
+    assert [row["execution_id"] for row in recorded] == ["e4", "e3", "e3", "e2"]
 
 
 def test_error_messages_are_redacted():

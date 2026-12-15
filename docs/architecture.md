@@ -45,7 +45,7 @@ flowchart LR
     subgraph B2["Backblaze B2 : s3://venturi-lake/venturi/data"]
         LAND[("raw/<br/>extractions horodatées")]:::s3
         LAKE[("bronze · silver · gold<br/>tables Delta")]:::s3
-        MON[("monitoring/runs<br/>table Delta")]:::s3
+        MON[("monitoring/runs/<br/>JSON Lines, un fichier par mois")]:::s3
     end
 
     PAGES["GitHub Pages<br/>carte et supervision"]:::web
@@ -217,7 +217,7 @@ sequenceDiagram
             end
         end
     end
-    CLI->>Mon: ajoute une ligne par étape (deltalake)
+    CLI->>Mon: ajoute une ligne par étape au fichier du mois
     CLI->>CLI: arrêt de Spark
     CLI-->>CLI: code de sortie 1 si une étape a échoué
 ```
