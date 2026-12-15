@@ -22,13 +22,20 @@ def open_table(settings: Settings, table: str) -> DeltaTable | None:
         return None
 
 
-def read_table(settings: Settings, table: str, columns: list[str]) -> list[dict[str, Any]]:
-    """Lignes de la table, limitées aux colonnes demandées ; [] si elle n'existe pas encore."""
+def read_table(
+    settings: Settings, table: str, columns: list[str], since: tuple[str, datetime] | None = None
+) -> list[dict[str, Any]]:
+    """Lignes de la table, limitées aux colonnes demandées ; [] si elle n'existe pas encore.
+
+    `since` = (colonne, date) ne garde que les lignes à partir de cette date : une table
+    historisée n'est pas relue en entier pour n'afficher que ses dernières valeurs.
+    """
     delta = open_table(settings, table)
     if delta is None:
         logger.warning("Table %s absente : jeu de données vide", table)
         return []
-    return delta.to_pyarrow_table(columns=columns, engine="datafusion").to_pylist()
+    filters = [(since[0], ">=", since[1])] if since else None
+    return delta.to_pyarrow_table(columns=columns, filters=filters, engine="datafusion").to_pylist()
 
 
 def table_info(settings: Settings, table: str) -> dict[str, Any]:

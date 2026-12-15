@@ -151,8 +151,8 @@ flowchart LR
     subgraph SILVER["Silver : typé, renommé, dédoublonné"]
         S1["silver/wind_farm"]:::silver
         S2["silver/wind_turbine<br/>Lambert-93"]:::silver
-        S3["silver/regional_energy"]:::silver
-        S4["silver/department_weather"]:::silver
+        S3["silver/regional_energy<br/>historisé par fusion"]:::silver
+        S4["silver/department_weather<br/>historisé par fusion"]:::silver
     end
 
     subgraph GOLD["Gold : prêt pour la carte"]
@@ -162,6 +162,8 @@ flowchart LR
         G4["gold/wind_turbine_region"]:::gold
         G5["gold/regional_energy"]:::gold
         G6["gold/department_weather"]:::gold
+        G7["gold/regional_energy_daily<br/>gold/national_energy_daily"]:::gold
+        G8["gold/regional_weather_daily<br/>gold/national_weather_daily"]:::gold
     end
 
     R1 --> B1 --> S1
@@ -180,7 +182,10 @@ flowchart LR
     S4 --> G6
     G3 -- "puissance installée<br/>par département" --> G6
 
-    G1 & G2 & G3 & G4 & G5 & G6 --> SITE["venturi export"]:::app
+    G5 -- "par jour" --> G7
+    G6 -- "par jour" --> G8
+
+    G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 --> SITE["venturi export"]:::app
     R5 --> SITE
 ```
 
@@ -188,8 +193,8 @@ flowchart LR
 |---|---|---|
 | Landing | Extractions RTE et Open-Meteo sous `raw/<source>/<jeu>/`, en local ou sur S3 | Fichiers horodatés (`20261205T083000Z.csv`), purgés après 3 jours ; une réponse vide n'écrit rien ([ADR 0015](adr/0015-sources-temps-reel.md)). OREOL et les contours sont lus dans le dépôt, sans landing. |
 | Bronze | Copie fidèle des fichiers bruts | Schéma déclaré, une colonne `StringType` par champ, plus `_source_file` ([ADR 0007](adr/0007-schemas-bronze-en-chaine.md)). |
-| Silver | Une ligne par entité, typée | Un seul `select`, colonnes en anglais, `cast` strict ; dédoublonnage qui garde le fichier source le plus récent ([ADR 0009](adr/0009-transformations-silver.md)). |
-| Gold | Dimensions, agrégats et faits | Jointure à gauche, puis un seul `select` ([ADR 0010](adr/0010-dimensions-gold.md)) ; les agrégats par territoire lisent `gold/wind_turbine` ([ADR 0012](adr/0012-agregats-gold-par-territoire.md)). |
+| Silver | Une ligne par entité, typée | Un seul `select`, colonnes en anglais, `cast` strict ; dédoublonnage qui garde le fichier source le plus récent ([ADR 0009](adr/0009-transformations-silver.md)). Les silver temporels sont écrits par fusion sur leur clé et gardent tout l'historique ([ADR 0020](adr/0020-historisation-et-agregats-journaliers.md)). |
+| Gold | Dimensions, agrégats et faits | Jointure à gauche, puis un seul `select` ([ADR 0010](adr/0010-dimensions-gold.md)) ; les agrégats par territoire lisent `gold/wind_turbine` ([ADR 0012](adr/0012-agregats-gold-par-territoire.md)) ; les agrégats journaliers lisent les faits gold ([ADR 0020](adr/0020-historisation-et-agregats-journaliers.md)). Chaque table déclare sa clé, contrôlée avant l'écriture. |
 
 Dépendance entre jobs : les gold d'`eco2mix` et de `weather` lisent les agrégats gold
 d'`oreol`. Au premier lancement, exécuter `oreol` en premier ; ensuite, chaque job
@@ -267,6 +272,7 @@ flowchart TB
 | `api/weather.json` | `gold/department_weather`, dernier relevé | Région (couleur, étiquette), département (vent) |
 | `api/geo/departments.json` | `data/raw/geo/department_boundary/departements.geojson` | Région et département, contours |
 | `api/farms.json` | `gold/wind_farm` | Département, parc |
+| `api/history.json` | agrégats gold journaliers (`*_daily`), mis en séries par `site/history.py` | Onglet Historique : KPI de la France et de chaque région |
 | `api/turbines.json` | `gold/wind_turbine`, aérogénérateurs géolocalisés | Parc |
 | `api/sources.json` | `SOURCES` (`sources/*/__init__.py`) | Tous : attribution, licences |
 
@@ -324,4 +330,6 @@ nom d'une couche à l'autre.
 | `wind_turbine_region` | gold | 1 région | idem, plus `department_count` |
 | `regional_energy` | bronze, silver, gold | 1 région × 15 min | `measured_at`, `wind_mw`, `consumption_mw`, `rte_load_factor_pct`, `rte_implied_capacity_mw`, `oreol_operating_capacity_mw`, `oreol_load_factor_pct`, `load_factor_gap_pct` |
 | `department_weather` | bronze, silver, gold | 1 département × relevé | `observed_at`, `wind_speed_100m_ms`, `wind_direction_100m_deg`, `wind_gusts_10m_ms`, `production_regime`, `operating_capacity_mw` |
+| `regional_energy_daily`, `national_energy_daily` | gold | 1 région × jour, 1 jour | `day`, `is_complete`, `measure_count`, `wind_energy_mwh`, `consumption_mwh`, `wind_coverage_pct`, `rte_load_factor_pct`, `oreol_load_factor_pct`, `load_factor_gap_pts` |
+| `regional_weather_daily`, `national_weather_daily` | gold | 1 région × jour, 1 jour | `day`, `is_complete`, `hour_count`, `wind_speed_100m_ms` (pondéré par la puissance en exploitation), `max_gust_10m_ms` |
 | `runs` | monitoring | 1 étape exécutée | `execution_id`, `job`, `step`, `status`, `started_at`, `ended_at`, `rows`, `error`, `log_url` |

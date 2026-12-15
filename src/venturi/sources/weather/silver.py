@@ -49,4 +49,5 @@ def transform(bronze: DataFrame) -> DataFrame:
 
 def department_weather(ctx: Context) -> int | None:
     df = transform(ctx.read("bronze/department_weather"))
-    return ctx.write(df, "silver/department_weather", key=["department_code", "observed_at"])
+    # Fusion : le bronze ne couvre que les derniers jours, le silver garde tout l'historique.
+    return ctx.merge(df, "silver/department_weather", key=["department_code", "observed_at"])

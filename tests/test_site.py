@@ -1,11 +1,11 @@
 """Site statique : jeux de données, supervision et export, sans lac réel."""
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from venturi.site import datasets, export, supervision
+from venturi.site import datasets, export, history, supervision
 from venturi.sources import ECO2MIX, OREOL
 
 NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
@@ -80,13 +80,76 @@ def test_export_writes_page_datasets_contours_and_supervision(tmp_path, local_se
     export.export(out, local_settings)  # un export précédent est remplacé
 
     for path in ["index.html", "static/map.js", "api/meta.json", "api/regions.json", "api/energy.json", "api/sources.json",
-                 "api/geo/regions.json", "api/geo/departments.json", "api/monitoring.json"]:
+                 "api/geo/regions.json", "api/geo/departments.json", "api/monitoring.json", "api/history.json"]:
         assert (out / path).is_file(), path
     # Lac vide : jeux vides, toutes les étapes « jamais exécutées », sources en retard.
     assert json.loads((out / "api" / "regions.json").read_text(encoding="utf-8")) == []
+    assert json.loads((out / "api" / "history.json").read_text(encoding="utf-8"))["scopes"] == []
     monitoring = json.loads((out / "api" / "monitoring.json").read_text(encoding="utf-8"))
     assert all(step["history"] == [] for step in monitoring["steps"])
     assert {source["key"]: source["late"] for source in monitoring["sources"]} == {
         "oreol": False, "eco2mix": True, "weather": True, "geo": False,
     }
     assert set(json.loads((out / "api" / "sources.json").read_text(encoding="utf-8"))) == {"oreol", "eco2mix", "weather", "geo"}
+
+
+DAY0 = date(2026, 11, 1)
+
+
+def _energy_day(offset, energy_mwh, complete=True, **region):
+    return region | {
+        "day": DAY0 + timedelta(days=offset), "is_complete": complete, "wind_energy_mwh": energy_mwh,
+        "wind_coverage_pct": 10.0, "rte_load_factor_pct": 20.0, "oreol_load_factor_pct": 22.0, "load_factor_gap_pts": 2.0,
+        "last_measured_at": NOW,
+    }
+
+
+def test_history_current_value_is_the_last_complete_day_with_its_context():
+    # 40 jours à 1 000 MWh, un dernier jour complet à 1 200 MWh, puis le jour en cours, incomplet.
+    national = [_energy_day(offset, 1000.0) for offset in range(40)] + [_energy_day(40, 1200.0), _energy_day(41, 300.0, complete=False)]
+    payload = history.build([], national, [], [], depth_days=365)
+
+    assert payload["days"][0] == DAY0 and len(payload["days"]) == 42
+    energy = payload["scopes"][0]["kpis"]["wind_energy_gwh"]
+    assert payload["scopes"][0]["code"] == "FR"
+    assert energy["current"] == {"day": DAY0 + timedelta(days=40), "value": 1.2}
+    assert energy["values"][-1] is None  # jour incomplet : un trou, pas une valeur
+    assert energy["avg_7d"] == {"average": 1.0, "difference": 0.2, "percent": 20.0}
+    assert energy["avg_30d"]["percent"] == 20.0
+    assert energy["trend"] == "up"
+    assert energy["periods"]["14"]["max"] == {"day": DAY0 + timedelta(days=40), "value": 1.2}
+    assert energy["periods"]["all"]["day_count"] == 41
+    # Un KPI en pourcentage se compare en points, sans pourcentage de pourcentage.
+    load_factor = payload["scopes"][0]["kpis"]["oreol_load_factor_pct"]
+    assert load_factor["avg_7d"] == {"average": 22.0, "difference": 0.0, "percent": None}
+    assert load_factor["trend"] == "stable"
+    assert payload["coverage"]["energy"]["day_count"] == 41 and payload["coverage"]["weather"] is None
+
+
+def test_history_says_nothing_when_the_history_is_too_short():
+    payload = history.build([], [_energy_day(offset, 1000.0) for offset in range(5)], [], [], depth_days=365)
+    energy = payload["scopes"][0]["kpis"]["wind_energy_gwh"]
+
+    assert energy["current"]["value"] == 1.0
+    assert energy["avg_7d"] is None and energy["avg_30d"] is None and energy["trend"] is None
+    # Aucune donnée météo : le KPI existe, sans valeur.
+    wind = payload["scopes"][0]["kpis"]["wind_speed_100m_ms"]
+    assert wind["current"] is None and set(wind["values"]) == {None}
+
+
+def test_history_has_one_scope_per_region_and_keeps_missing_days_as_gaps():
+    regional = [
+        _energy_day(0, 100.0, region_code="44", region_name="Grand Est"),
+        _energy_day(2, 300.0, region_code="44", region_name="Grand Est"),
+        _energy_day(2, 50.0, region_code="53", region_name="Bretagne"),
+    ]
+    payload = history.build(regional, [_energy_day(0, 150.0), _energy_day(2, 350.0)], [], [], depth_days=365)
+
+    assert [scope["name"] for scope in payload["scopes"]] == ["France", "Bretagne", "Grand Est"]
+    assert payload["scopes"][2]["kpis"]["wind_energy_gwh"]["values"] == [0.1, None, 0.3]
+    assert payload["scopes"][1]["kpis"]["wind_energy_gwh"]["values"] == [None, None, 0.05]
+
+
+def test_history_is_limited_to_the_exported_depth():
+    payload = history.build([], [_energy_day(offset, 1000.0) for offset in range(30)], [], [], depth_days=10)
+    assert len(payload["days"]) == 10 and payload["days"][-1] == DAY0 + timedelta(days=29)

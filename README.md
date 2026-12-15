@@ -12,7 +12,7 @@ lac, `<couche>/<table>` :
 | `raw` (landing) | Fichiers bruts extraits des API, horodatés | `raw/odre/eco2mix_regional/`, `raw/open_meteo/department_weather/` |
 | `bronze` | Copie fidèle des sources, toutes colonnes en chaîne | `wind_farm`, `wind_turbine`, `regional_energy`, `department_weather` |
 | `silver` | Données typées et nettoyées, colonnes en anglais | les mêmes |
-| `gold` | Tables d'analyse : dimensions, agrégats, faits croisés | `wind_farm`, `wind_turbine`, `wind_turbine_department`, `wind_turbine_region`, `regional_energy`, `department_weather` |
+| `gold` | Tables d'analyse : dimensions, agrégats, faits croisés, agrégats journaliers | `wind_farm`, `wind_turbine`, `wind_turbine_department`, `wind_turbine_region`, `regional_energy`, `department_weather`, `regional_energy_daily`, `national_energy_daily`, `regional_weather_daily`, `national_weather_daily` |
 | `monitoring` | Supervision : une ligne par étape exécutée, un fichier JSON Lines par mois | `runs/<année>-<mois>.jsonl` |
 
 ## Sources
@@ -48,7 +48,7 @@ Un **job** enchaîne les étapes d'une source (landing → bronze → silver →
 une seule session Spark. Si une étape échoue, les suivantes du job sont enregistrées
 « non lancées » ; les autres jobs continuent, et la commande se termine en erreur.
 
-Le site a deux onglets :
+Le site a trois onglets :
 
 - **Carte** : navigation au clic, de la France aux régions, aux départements, aux
   parcs puis aux éoliennes ; chaque clic cadre la zone choisie, et le fil d'Ariane,
@@ -58,9 +58,32 @@ Le site a deux onglets :
   (Open-Meteo), qui le colore. Le panneau détaille le niveau affiché : production RTE
   et courbe des 24 dernières heures pour une région, vent pour un département, fiche
   d'un parc. Chaque chiffre porte sa source et sa date.
+- **Historique** : six KPI journaliers (production éolienne, facteurs de charge OREOL
+  et RTE et leur écart, taux de couverture, vent moyen à 100 m), pour la France ou
+  une région, sur 14 jours, 30 jours ou tout l'historique. Chaque KPI donne la valeur
+  du dernier jour complet, son écart aux moyennes des 7 et 30 jours précédents, sa
+  tendance, son minimum et son maximum, et sa courbe.
 - **Supervision** : étapes des dernières 24 heures, erreurs, dernier état et
   historique de chaque étape, fraîcheur des sources et des tables, lien vers les logs
   de l'exécution GitHub Actions.
+
+## Historique
+
+Les sources ne livrent que les derniers jours, et la landing est purgée au bout de
+trois jours. L'historique est gardé en silver : `regional_energy` et
+`department_weather` sont écrits par fusion sur leur clé (`MERGE` Delta), ce qui
+ajoute les nouvelles mesures sans perdre les anciennes ni créer de doublon. Des
+agrégats gold journaliers en sont tirés pour l'onglet Historique ; un jour incomplet
+y est signalé et reste un trou dans les courbes
+([ADR 0020](docs/adr/0020-historisation-et-agregats-journaliers.md)).
+
+Pour recharger l'historique eco2mix encore disponible chez ODRÉ, lancer le workflow
+« Pipelines et carte » à la main en renseignant la fenêtre d'extraction en heures
+(par exemple `720` pour 30 jours). En local :
+
+```bash
+ECO2MIX_LOOKBACK_HOURS=720 uv run venturi run eco2mix
+```
 
 ## Qualité des données
 
@@ -84,6 +107,7 @@ Ce qu'on ajuste sans toucher au code est dans [`config/venturi.toml`](config/ven
 | `[environments.<nom>]` | bucket, région, endpoint et préfixe S3 ; sans bucket, données sous `data/`. Chaque environnement est un choix de `--env` |
 | `[http]` | délai maximal, nombre de tentatives, attente entre deux tentatives |
 | `[sources.<source>]` | fenêtre d'extraction, rétention de la landing, seuil de fraîcheur |
+| `[history]` | nombre de mesures à partir duquel un jour est complet, profondeur exportée |
 | `[site]` | longueur de la courbe de production |
 
 Le niveau des logs Spark est dans `config/log4j2-spark.properties`. Les tables, les

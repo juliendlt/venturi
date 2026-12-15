@@ -24,6 +24,7 @@ décidé, ses conséquences et les alternatives écartées.
 | [0017](0017-runners-par-plateforme.md) | Un runner par plateforme d'exécution, interfaces rangées par thème | Remplacée par 0018 | 2026-12-14 |
 | [0018](0018-simplification.md) | Un module par source et par couche, sans config des tables ni planificateur | Proposée | 2026-12-14 |
 | [0019](0019-supervision-en-fichiers-mensuels.md) | Supervision en fichiers JSON Lines mensuels | Proposée | 2026-12-15 |
+| [0020](0020-historisation-et-agregats-journaliers.md) | Historisation des silver temporels par fusion, agrégats gold journaliers | Proposée | 2026-12-15 |
 
 ## Ajouter une décision
 

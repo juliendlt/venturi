@@ -45,6 +45,8 @@ production du cadrage.
 
 | US-16 | Navigation par niveaux au clic : régions → départements → parcs → éoliennes | Recruteur, asset manager, ingénieur performance | Must | Recettée | – (prolonge US-01, US-02, US-03, US-09) |
 
+| US-17 | Onglet Historique : KPI journaliers de la production éolienne dans le temps | Ingénieur performance, asset manager, recruteur | Must | En cours | BF-07 (préfigure), BF-10 (préfigure), §11 Traçabilité |
+
 US-13 à US-15 sont la cible du cadrage ; elles sont repoussées parce qu'elles exigent
 une inscription (ERA5, ENTSO-E) ou un volume lourd (SCADA), pas parce qu'elles valent
 moins.
@@ -192,6 +194,58 @@ Couches existantes
 
 Recette du 2026-12-05 : seconde recette sans non-conformité, 4 points à vérifier en navigateur, voir `docs/recette/US-16.md`.
 Vérification en navigateur par le propriétaire du produit le 2026-12-06 : conforme, story « Recettée ».
+
+### US-17 Onglet Historique : KPI journaliers dans le temps
+
+Demande du propriétaire : « Fais maintenant la partie historique. Le but est d'ajouter
+un nouvel onglet avec des KPIs au cours du temps (valeur actuelle, contexte d'évolution
+dans le temps...) ».
+
+En tant qu'ingénieur performance (ou asset manager), je veux un onglet « Historique »
+qui affiche, pour la France ou une région, des indicateurs journaliers avec leur valeur
+actuelle et leur évolution, afin de savoir si la production d'aujourd'hui est normale
+ou dégradée par rapport aux semaines précédentes, et de distinguer un manque de vent
+d'une sous-performance du parc.
+
+Indicateurs (un jour = jour calendaire, heure de Paris ; « valeur actuelle » = dernier
+jour complet)
+
+| # | KPI | Définition | Unité | Source |
+|---|---|---|---|---|
+| 1 | Production éolienne | Somme de `wind_mw` × 0,25 h sur le jour | GWh | RTE eco2mix |
+| 2 | Facteur de charge OREOL | Production du jour / (puissance en exploitation OREOL × 24 h) | % | RTE eco2mix + OREOL |
+| 3 | Facteur de charge RTE | Moyenne journalière de `tch_eolien` publié par RTE | % | RTE eco2mix |
+| 4 | Écart entre les deux facteurs de charge | KPI 2 − KPI 3 | points de % | RTE eco2mix + OREOL |
+| 5 | Taux de couverture éolien | Production éolienne du jour / consommation du jour | % | RTE eco2mix |
+| 6 | Vent moyen à 100 m | Moyenne journalière des 24 valeurs horaires, départements pondérés par leur puissance en exploitation OREOL | m/s | Open-Meteo |
+
+Pour chaque KPI : la valeur actuelle, sa différence avec la moyenne des 7 et des 30
+derniers jours (valeur et % ; points pour les KPI en %), une flèche de tendance
+(hausse, baisse, stable si l'écart à la moyenne 7 j est inférieur à 5 %), le minimum et
+le maximum de la période affichée avec leur date, et une courbe journalière en SVG de
+la période, avec la moyenne 7 jours glissante en surimpression.
+
+Filtres : France entière ou une des 12 régions métropolitaines couvertes par eco2mix
+(France par défaut) ; période 14 jours, 30 jours, ou tout l'historique disponible.
+
+- [ ] L'onglet « Historique » est accessible depuis la carte et la Supervision, et inversement, sans recharger ; il affiche les 6 KPI avec libellé français, unité, valeur actuelle et date du jour de référence.
+- [ ] Chaque KPI affiche l'écart (valeur et %) à la moyenne 7 j et 30 j, une tendance, le minimum et le maximum de la période avec leur date, et la courbe journalière ; un KPI sans assez de jours (moins de 7 ou de 30) affiche « historique insuffisant » à la place de la moyenne concernée, jamais 0.
+- [ ] Le filtre France / région et le filtre de période recalculent tous les KPI et courbes ; France = somme des 12 régions (production, couverture, puissance) et non une moyenne de pourcentages ; la Corse, sans donnée RTE, n'est pas proposée.
+- [ ] Un jour est « complet » s'il compte au moins 90 % de ses quarts d'heure (86 sur 96) pour eco2mix et 22 heures sur 24 pour la météo ; le jour en cours ou incomplet n'est jamais la valeur actuelle : il est signalé « partiel » ou masqué, et la courbe ne descend pas à zéro sur un trou de données. Un jour manquant est un trou dans la courbe.
+- [ ] Les valeurs sont celles des agrégats gold journaliers publiés par l'export (aucun recalcul côté navigateur) ; sur un jour donné, la production France du KPI 1 égale la somme des 12 régions, et le facteur de charge OREOL est recoupable à la main avec la fiche région (US-03).
+- [ ] Chaque KPI cite sa source (RTE eco2mix via ODRÉ, OREOL, Open-Meteo) et la date de la dernière donnée ; l'attribution des licences (US-05) reste visible sur l'onglet.
+- [ ] La période réellement couverte est annoncée en tête d'onglet : historique eco2mix depuis la date de début effective (rechargé sur quelques semaines), historique météo « depuis la mise en service du <date> » ; le KPI 6 n'affiche pas de moyenne 30 j tant que 30 jours ne sont pas cumulés. Aucune donnée n'est reconstituée ni simulée ; toute valeur estimée serait signalée comme telle.
+- [ ] Le KPI 6 précise que le vent est un modèle météo au centre des départements, pas une mesure au mât ; les KPI 2 à 4 précisent que la capacité OREOL est celle d'aujourd'hui appliquée à tout le passé (la puissance installée historique n'est pas connue).
+- [ ] Une ré-exécution du job le même jour ne duplique ni ne modifie les jours déjà historisés (sauf correction du jour en cours) : une valeur passée affichée reste stable d'un run à l'autre, vérifiable sur la Supervision (lignes écrites) et en comparant deux exports.
+
+Hors périmètre
+- Pertes de production, énergie perdue (kWh, €), production attendue, causes racines : cela exige le SCADA, ERA5 et les prix (US-13 à US-15). L'onglet prépare le terrain (BF-07, BF-10) sans y prétendre.
+- Prix spot, valorisation financière, alertes et seuils d'alerte.
+- Maille parc, département ou turbine ; filtre par département.
+- Historique au quart d'heure ou à l'heure dans l'onglet (journalier seulement).
+- Reconstitution de l'historique météo antérieur à la mise en service ; reconstitution de la capacité OREOL passée.
+- Export CSV, comparaison entre régions, choix de dates libres, bibliothèque de graphiques (courbes en SVG).
+- Prévisions de production.
 
 ## Décision PO
 

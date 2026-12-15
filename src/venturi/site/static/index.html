@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VENTURI – Carte des parcs éoliens et supervision</title>
+<title>VENTURI – Carte des parcs éoliens, historique et supervision</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
       integrity="sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb" crossorigin="anonymous">
 <link rel="stylesheet" href="static/supervision.css">
+<link rel="stylesheet" href="static/history.css">
 <style>
   :root {
     --panel: #ffffff;
@@ -21,7 +22,7 @@
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body { font: 14px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; color: var(--ink); }
-  /* Barre d'onglets : Carte | Supervision */
+  /* Barre d'onglets : Carte | Historique | Supervision */
   #topbar {
     position: absolute; top: 0; left: 0; right: 0; height: 48px; z-index: 1500;
     display: flex; align-items: center; gap: 18px; padding: 0 16px;
@@ -157,6 +158,12 @@
     .stat b { font-size: 15px; }
     #nav { left: 12px; }
   }
+  @media (max-width: 560px) {
+    /* Trois onglets sur un écran étroit : la marque se réduit. */
+    #topbar { gap: 8px; padding: 0 8px; }
+    #topbar .brand small { display: none; }
+    #tabs button { padding: 0 8px; }
+  }
 </style>
 </head>
 <body>
@@ -164,6 +171,7 @@
   <div class="brand">VENTURI<small>éolien terrestre en France</small></div>
   <nav id="tabs" role="tablist" aria-label="Vues">
     <button type="button" role="tab" id="tab-map" aria-controls="view-map" aria-selected="true">Carte</button>
+    <button type="button" role="tab" id="tab-history" aria-controls="view-history" aria-selected="false" tabindex="-1">Historique</button>
     <button type="button" role="tab" id="tab-supervision" aria-controls="view-supervision" aria-selected="false" tabindex="-1">Supervision</button>
   </nav>
 </header>
@@ -191,6 +199,13 @@
 <div id="status">Chargement des données…</div>
 </section>
 
+<section id="view-history" class="view" role="tabpanel" aria-labelledby="tab-history" hidden>
+  <div class="hist">
+    <div id="history-content"><div class="empty">Chargement de l'historique…</div></div>
+    <footer class="sup-attribution" id="history-attribution"></footer>
+  </div>
+</section>
+
 <section id="view-supervision" class="view" role="tabpanel" aria-labelledby="tab-supervision" hidden>
   <div class="sup">
     <div id="supervision-content"><div class="empty">Chargement de la supervision…</div></div>
@@ -206,32 +221,41 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
         integrity="sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO" crossorigin="anonymous"></script>
 <script src="static/supervision.js"></script>
+<script src="static/history.js"></script>
 <script src="static/realtime.js"></script>
 <script src="static/map.js"></script>
 <script>
 // --- Onglets ------------------------------------------------------------------
 
+const tabs = [...document.querySelectorAll("#tabs [role=tab]")];
+const tabName = tab => tab.id.replace("tab-", "");
+
 function selectTab(name) {
-  for (const tab of document.querySelectorAll("#tabs [role=tab]")) {
-    const selected = tab.id === `tab-${name}`;
+  for (const tab of tabs) {
+    const selected = tabName(tab) === name;
     tab.setAttribute("aria-selected", String(selected));
     tab.tabIndex = selected ? 0 : -1;
     document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
   }
-  if (name === "supervision") window.supervision.show();
-  else { window.supervision.hide(); window.carte.invalidate(); }
+  if (name === "supervision") window.supervision.show(); else window.supervision.hide();
+  if (name === "history") window.historyTab.show(); else window.historyTab.hide();
+  if (name === "map") window.carte.invalidate();
   history.replaceState(null, "", name === "map" ? location.pathname : `#${name}`);
 }
 
-document.getElementById("tab-map").addEventListener("click", () => selectTab("map"));
-document.getElementById("tab-supervision").addEventListener("click", () => selectTab("supervision"));
+for (const tab of tabs) tab.addEventListener("click", () => selectTab(tabName(tab)));
+// Flèches : onglet voisin (en boucle) ; Début et Fin : premier et dernier onglet.
 document.getElementById("tabs").addEventListener("keydown", event => {
-  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-  const next = document.querySelector('#tabs [aria-selected="false"]');
+  const current = tabs.findIndex(tab => tab.getAttribute("aria-selected") === "true");
+  const target = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: tabs.length - 1 }[event.key];
+  if (target === undefined) return;
+  event.preventDefault();
+  const next = tabs[(target + tabs.length) % tabs.length];
   next.focus();
-  selectTab(next.id.replace("tab-", ""));
+  selectTab(tabName(next));
 });
-if (location.hash === "#supervision") selectTab("supervision");
+const linkedTab = tabs.find(tab => location.hash === `#${tabName(tab)}`);
+if (linkedTab && tabName(linkedTab) !== "map") selectTab(tabName(linkedTab));
 
 window.carte.start();
 </script>
