@@ -161,7 +161,7 @@ def test_lambert93_origin_is_3_degrees_east_46_5_north(spark):
 def test_read_csv_fails_when_the_header_differs_from_the_schema(spark, tmp_path):
     from pyspark.sql.types import StringType, StructField, StructType
 
-    from venturi.core.lake import read_csv
+    from venturi.core.spark.lake import read_csv
 
     schema = StructType([StructField("a", StringType(), True), StructField("b", StringType(), True)])
     expected, shifted = tmp_path / "expected", tmp_path / "shifted"
@@ -178,16 +178,16 @@ def test_read_csv_fails_when_the_header_differs_from_the_schema(spark, tmp_path)
 
 
 def test_check_key_rejects_empty_null_and_duplicate_keys(spark):
-    from venturi.core.lake import DataQualityError, check_key
+    from venturi.core.spark.lake import DataQualityError, check_key
 
     schema = "region_code string, measured_at string, wind_mw double"
-    check_key(spark.createDataFrame([("44", "t1", 1.0), ("44", "t2", 2.0)], schema), "silver/t", ["region_code", "measured_at"])
+    check_key(spark.createDataFrame([("44", "t1", 1.0), ("44", "t2", 2.0)], schema), "silver.t", ["region_code", "measured_at"])
     with pytest.raises(DataQualityError, match="aucune ligne"):
-        check_key(spark.createDataFrame([], schema), "silver/t", ["region_code", "measured_at"])
+        check_key(spark.createDataFrame([], schema), "silver.t", ["region_code", "measured_at"])
     with pytest.raises(DataQualityError, match="1 ligne\\(s\\) sans clé"):
-        check_key(spark.createDataFrame([("44", None, 1.0)], schema), "silver/t", ["region_code", "measured_at"])
+        check_key(spark.createDataFrame([("44", None, 1.0)], schema), "silver.t", ["region_code", "measured_at"])
     with pytest.raises(DataQualityError, match="1 ligne\\(s\\) en double"):
-        check_key(spark.createDataFrame([("44", "t1", 1.0), ("44", "t1", 2.0)], schema), "silver/t", ["region_code", "measured_at"])
+        check_key(spark.createDataFrame([("44", "t1", 1.0), ("44", "t1", 2.0)], schema), "silver.t", ["region_code", "measured_at"])
 
 
 def test_gold_energy_daily_sums_the_day_in_paris_time_and_flags_incomplete_days(spark):
@@ -249,7 +249,7 @@ def test_gold_weather_daily_weights_departments_by_operating_capacity(spark):
 
 def test_oreol_chain_on_the_versioned_files(spark):
     """Bronze → gold OREOL sur les fichiers du dépôt, sans écrire de table."""
-    from venturi.core.lake import read_csv
+    from venturi.core.spark.lake import read_csv
     from venturi.sources.oreol import WIND_FARM_FOLDER, WIND_TURBINE_FOLDER, gold, silver
     from venturi.sources.oreol.bronze import WIND_FARM_SCHEMA, WIND_TURBINE_SCHEMA
 

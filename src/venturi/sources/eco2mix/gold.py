@@ -8,15 +8,14 @@ from typing import TYPE_CHECKING
 from pyspark.sql import functions as F
 
 from ...core.context import Context
-from ...core.settings import CONFIG
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame
 
 # Durée d'une mesure eco2mix, en heures : une puissance moyenne en MW × 0,25 h = une énergie en MWh.
 MEASURE_HOURS = 0.25
-# Un jour compte 96 quarts d'heure ; en dessous de ce nombre il est dit incomplet (config/venturi.toml).
-MIN_QUARTER_HOURS = CONFIG["history"]["energy_min_quarter_hours"]
+# Un jour compte 96 quarts d'heure ; en dessous de ce nombre il est dit incomplet (90 %).
+MIN_QUARTER_HOURS = 86
 # Régions métropolitaines couvertes par eco2mix (la Corse ne l'est pas).
 REGION_COUNT = 12
 # Les jours sont ceux du calendrier français.
@@ -131,15 +130,15 @@ def transform_national_daily(regional_daily: DataFrame) -> DataFrame:
 
 
 def regional_energy(ctx: Context) -> int | None:
-    df = transform(ctx.read("silver/regional_energy"), ctx.read("gold/wind_turbine_region"))
-    return ctx.write(df, "gold/regional_energy", key=["region_code", "measured_at"])
+    df = transform(ctx.read("silver.regional_energy"), ctx.read("gold.wind_turbine_region"))
+    return ctx.write(df, "gold.regional_energy", key=["region_code", "measured_at"])
 
 
 def regional_energy_daily(ctx: Context) -> int | None:
-    df = transform_regional_daily(ctx.read("gold/regional_energy"))
-    return ctx.write(df, "gold/regional_energy_daily", key=["region_code", "day"])
+    df = transform_regional_daily(ctx.read("gold.regional_energy"))
+    return ctx.write(df, "gold.regional_energy_daily", key=["region_code", "day"])
 
 
 def national_energy_daily(ctx: Context) -> int | None:
-    df = transform_national_daily(ctx.read("gold/regional_energy_daily"))
-    return ctx.write(df, "gold/national_energy_daily", key=["day"])
+    df = transform_national_daily(ctx.read("gold.regional_energy_daily"))
+    return ctx.write(df, "gold.national_energy_daily", key=["day"])

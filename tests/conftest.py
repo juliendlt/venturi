@@ -3,11 +3,11 @@ from datetime import UTC, datetime
 
 import pytest
 
-from venturi.core.settings import Settings
+from venturi.core.context import LocalExecutionContext
 
 
 class FakeS3:
-    """Le sous-ensemble de l'API boto3 utilisé par la landing S3, en mémoire."""
+    """Le sous-ensemble de l'API boto3 utilisé par le stockage S3, en mémoire."""
 
     def __init__(self):
         self.objects: dict[tuple[str, str], tuple[bytes, datetime]] = {}
@@ -37,10 +37,17 @@ class FakeS3:
         return Paginator()
 
 
+class NoSparkExecutionContext(LocalExecutionContext):
+    """Environnement local sans session Spark : pour les étapes qui n'en ont pas besoin."""
+
+    def get_spark(self, app_name):
+        return None
+
+
 @pytest.fixture
-def local_settings(tmp_path) -> Settings:
+def local_execution(tmp_path) -> NoSparkExecutionContext:
     """Environnement local dont les données sont dans un dossier temporaire."""
-    return Settings(name="test", data_dir=tmp_path / "data")
+    return NoSparkExecutionContext(data_dir=tmp_path / "data")
 
 
 @pytest.fixture

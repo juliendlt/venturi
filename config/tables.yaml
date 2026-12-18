@@ -1,0 +1,66 @@
+# Tables du lac VENTURI, par couche (ADR 0021).
+#
+# La clé est l'identifiant utilisé par le code : `<couche>.<clé>` (`silver.regional_energy`).
+#   path    : chemin de la table dans le lac, relatif à sa racine (data/ en local,
+#             s3://venturi-lake/venturi/data/ sur GitHub Actions).
+#   version : version du schéma de la table, à augmenter à chaque changement incompatible.
+
+bronze:
+  wind_farm:
+    path: bronze/wind_farm
+    version: 1
+  wind_turbine:
+    path: bronze/wind_turbine
+    version: 1
+  regional_energy:
+    path: bronze/regional_energy
+    version: 1
+  department_weather:
+    path: bronze/department_weather
+    version: 1
+
+silver:
+  wind_farm:
+    path: silver/wind_farm
+    version: 1
+  wind_turbine:
+    path: silver/wind_turbine
+    version: 1
+  regional_energy:
+    path: silver/regional_energy
+    version: 1
+  department_weather:
+    path: silver/department_weather
+    version: 1
+
+gold:
+  wind_farm:
+    path: gold/wind_farm
+    version: 1
+  wind_turbine:
+    path: gold/wind_turbine
+    version: 1
+  wind_turbine_department:
+    path: gold/wind_turbine_department
+    version: 1
+  wind_turbine_region:
+    path: gold/wind_turbine_region
+    version: 1
+  regional_energy:
+    path: gold/regional_energy
+    version: 1
+  regional_energy_daily:
+    path: gold/regional_energy_daily
+    version: 1
+  national_energy_daily:
+    path: gold/national_energy_daily
+    version: 1
+  department_weather:
+    path: gold/department_weather
+    version: 1
+  regional_weather_daily:
+    path: gold/regional_weather_daily
+    version: 1
+  national_weather_daily:
+    path: gold/national_weather_daily
+    version: 1

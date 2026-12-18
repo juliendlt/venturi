@@ -166,20 +166,20 @@ def transform_region(turbine: DataFrame) -> DataFrame:
 
 
 def wind_farm(ctx: Context) -> int | None:
-    df = transform_wind_farm(ctx.read("silver/wind_farm"), ctx.read("silver/wind_turbine"))
-    return ctx.write(df, "gold/wind_farm", key=["farm_id"])
+    df = transform_wind_farm(ctx.read("silver.wind_farm"), ctx.read("silver.wind_turbine"))
+    return ctx.write(df, "gold.wind_farm", key=["farm_id"])
 
 
 def wind_turbine(ctx: Context) -> int | None:
-    df = transform_wind_turbine(ctx.read("silver/wind_turbine"), ctx.read("silver/wind_farm"))
-    return ctx.write(df, "gold/wind_turbine", key=["turbine_id"])
+    df = transform_wind_turbine(ctx.read("silver.wind_turbine"), ctx.read("silver.wind_farm"))
+    return ctx.write(df, "gold.wind_turbine", key=["turbine_id"])
 
 
 def wind_turbine_department(ctx: Context) -> int | None:
-    df = transform_department(ctx.read("gold/wind_turbine"))
-    return ctx.write(df, "gold/wind_turbine_department", key=["department_code"])
+    df = transform_department(ctx.read("gold.wind_turbine"))
+    return ctx.write(df, "gold.wind_turbine_department", key=["department_code"])
 
 
 def wind_turbine_region(ctx: Context) -> int | None:
-    df = transform_region(ctx.read("gold/wind_turbine"))
-    return ctx.write(df, "gold/wind_turbine_region", key=["region_code"])
+    df = transform_region(ctx.read("gold.wind_turbine"))
+    return ctx.write(df, "gold.wind_turbine_region", key=["region_code"])

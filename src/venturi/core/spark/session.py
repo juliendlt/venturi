@@ -5,12 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .settings import CONFIG_DIR
+from ..config.settings import CONFIG_DIR
 
 if TYPE_CHECKING:
     from pyspark.sql import SparkSession
 
-    from .settings import S3
+    from ..storage import S3
 
 LOG4J2_CONFIG = CONFIG_DIR / "log4j2-spark.properties"
 
@@ -34,8 +34,6 @@ def build_spark(app_name: str, s3: S3 | None = None) -> SparkSession:
         # Les `cast` du silver sont stricts : une valeur invalide fait échouer l'étape.
         .config("spark.sql.ansi.enabled", "true")
         .config("spark.ui.showConsoleProgress", "false")
-        # Sous Windows, le premier battement de l'exécuteur peut partir avant que le
-        # BlockManager soit prêt : un intervalle plus long évite une erreur sans conséquence.
         .config("spark.executor.heartbeatInterval", "30s")
         .config("spark.driver.extraJavaOptions", f"-Dlog4j2.configurationFile={LOG4J2_CONFIG.as_uri()}")
     )

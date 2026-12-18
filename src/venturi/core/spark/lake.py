@@ -1,6 +1,8 @@
-"""Lectures et écritures Spark : fichiers bruts (CSV, JSON Lines) et tables Delta.
+"""Lac : lectures et écritures Spark des fichiers bruts (CSV, JSON Lines) et des tables
+Delta.
 
-Une table est un dossier Delta désigné par son emplacement, sans catalogue.
+Une table est un dossier Delta désigné par son emplacement, sans catalogue ; cet
+emplacement est donné par le `Storage` de l'environnement.
 """
 
 from __future__ import annotations
@@ -75,6 +77,31 @@ def write_delta(df: DataFrame, uri: str) -> int | None:
     df.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(uri)
     metrics = DeltaTable.forPath(df.sparkSession, uri).history(1).select("operationMetrics").first()[0] or {}
     rows = metrics.get("numOutputRows")
+    return int(rows) if rows is not None else None
+
+
+def append_delta(df: DataFrame, uri: str, key: list[str]) -> int | None:
+    """Ajoute à la table les lignes de `df` dont la clé n'y est pas encore, sans toucher
+    aux lignes en place : c'est ce qui conserve l'historique d'un bronze, dont la clé
+    est le fichier d'origine (`_source_file`) alors que la landing est purgée. Rejouer
+    le même ajout n'ajoute rien. Retourne le nombre de lignes ajoutées.
+
+    La première fois, la table est créée. Une colonne ajoutée à `df` est ajoutée à la
+    table (`mergeSchema`) ; les lignes anciennes la gardent à null.
+    """
+    from delta.tables import DeltaTable
+
+    spark = df.sparkSession
+    if not DeltaTable.isDeltaTable(spark, uri):
+        return write_delta(df, uri)
+    version_before = DeltaTable.forPath(spark, uri).history(1).select("version").first()[0]
+    known = read_delta(spark, uri).select(*key).distinct()
+    df.join(known, on=key, how="left_anti").write.format("delta").mode("append").option("mergeSchema", "true").save(uri)
+    last = DeltaTable.forPath(spark, uri).history(1).select("version", "operationMetrics").first()
+    if last["version"] == version_before:
+        # Rien à ajouter : Delta n'a pas créé de version.
+        return 0
+    rows = (last["operationMetrics"] or {}).get("numOutputRows")
     return int(rows) if rows is not None else None
 
 

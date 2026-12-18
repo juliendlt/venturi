@@ -9,21 +9,19 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
 import sys
 import uuid
 
-from .core.context import Context
-from .core.monitoring import save_runs
-from .core.settings import ENVIRONMENTS, Settings
+from .core.context import EXECUTION_CONTEXTS, ExecutionContext
+from .core.monitoring.runs import save_runs
 from .jobs import JOBS, StepRun, run_job
 
 logger = logging.getLogger("venturi")
 
 
-def run(jobs: list[str], settings: Settings) -> bool:
+def run(jobs: list[str], execution: ExecutionContext) -> bool:
     """Lance les jobs dans l'ordre et enregistre leurs étapes ; True si tout a réussi."""
-    ctx = Context(settings, app_name=f"venturi-{'-'.join(jobs)}")
+    ctx = execution.configure(app_name=f"venturi-{'-'.join(jobs)}")
     execution_id = uuid.uuid4().hex[:12]
     runs: list[StepRun] = []
     try:
@@ -33,7 +31,7 @@ def run(jobs: list[str], settings: Settings) -> bool:
     finally:
         # Même après une interruption, les étapes déjà terminées sont enregistrées.
         try:
-            save_runs(runs, settings)
+            save_runs(runs, execution.get_storage())
         finally:
             ctx.stop()
     failed = [run.step for run in runs if run.status == "failed"]
@@ -42,15 +40,9 @@ def run(jobs: list[str], settings: Settings) -> bool:
     return not failed
 
 
-def may_write(settings: Settings, force: bool) -> bool:
-    """Les tables sur S3 n'ont pas de verrou : seul le workflow GitHub Actions, qui ne
-    tourne qu'une fois à la fois, y écrit. Depuis un poste, il faut `--force`."""
-    return settings.s3 is None or force or os.environ.get("GITHUB_ACTIONS") == "true"
-
-
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--env", choices=sorted(ENVIRONMENTS), default="local", help="emplacement des données (défaut : local)")
+    common.add_argument("--env", choices=sorted(EXECUTION_CONTEXTS), default="local", help="emplacement des données (défaut : local)")
 
     parser = argparse.ArgumentParser(prog="venturi", description="Données VENTURI : jobs et carte.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -72,23 +64,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     logging.basicConfig(level="INFO", format="%(asctime)s %(levelname)s %(name)s - %(message)s")
-    settings = ENVIRONMENTS[args.env]
+    execution = EXECUTION_CONTEXTS[args.env]()
     if args.command == "run":
-        if not may_write(settings, args.force):
+        if not execution.may_write(args.force):
             sys.exit(
-                f"L'environnement {settings.name} est écrit par GitHub Actions, un seul écrivain à la fois : "
+                f"L'environnement {execution.name} est écrit par GitHub Actions, un seul écrivain à la fois : "
                 "deux exécutions simultanées peuvent corrompre une table. Lancer le workflow, ou ajouter --force "
                 "après avoir vérifié qu'aucun workflow ne tourne."
             )
         jobs = args.jobs or list(JOBS)
-        if not run(jobs, settings):
+        if not run(jobs, execution):
             sys.exit(1)
     else:
         from pathlib import Path
 
         from .site.export import export
 
-        export(Path(args.out).resolve(), settings)
+        export(Path(args.out).resolve(), execution)
 
 
 if __name__ == "__main__":

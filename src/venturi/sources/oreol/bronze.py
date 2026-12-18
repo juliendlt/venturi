@@ -5,7 +5,7 @@ from __future__ import annotations
 from pyspark.sql.types import StringType, StructField, StructType
 
 from ...core.context import Context
-from ...core.lake import read_csv
+from ...core.spark.lake import read_csv
 from . import WIND_FARM_FOLDER, WIND_TURBINE_FOLDER
 
 # `parc.csv` : une ligne par parc et par commune d'implantation.
@@ -71,8 +71,8 @@ WIND_TURBINE_SCHEMA = StructType(
 
 
 def wind_farm(ctx: Context) -> int | None:
-    return ctx.write(read_csv(ctx.spark, str(WIND_FARM_FOLDER), WIND_FARM_SCHEMA), "bronze/wind_farm")
+    return ctx.write(read_csv(ctx.spark, str(WIND_FARM_FOLDER), WIND_FARM_SCHEMA), "bronze.wind_farm")
 
 
 def wind_turbine(ctx: Context) -> int | None:
-    return ctx.write(read_csv(ctx.spark, str(WIND_TURBINE_FOLDER), WIND_TURBINE_SCHEMA), "bronze/wind_turbine")
+    return ctx.write(read_csv(ctx.spark, str(WIND_TURBINE_FOLDER), WIND_TURBINE_SCHEMA), "bronze.wind_turbine")

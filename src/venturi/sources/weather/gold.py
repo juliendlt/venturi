@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 from pyspark.sql import functions as F
 
 from ...core.context import Context
-from ...core.settings import CONFIG
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame
@@ -22,8 +21,9 @@ CUT_IN_SPEED_MS = 3.0
 RATED_SPEED_MS = 12.0
 CUT_OUT_SPEED_MS = 25.0
 
-# Un jour compte 24 relevés horaires ; en dessous de ce nombre il est dit incomplet (config/venturi.toml).
-MIN_HOURS = CONFIG["history"]["weather_min_hours"]
+# Un jour compte 24 relevés horaires ; en dessous de ce nombre il est dit incomplet : les
+# crons GitHub en sautent.
+MIN_HOURS = 18
 # Les jours sont ceux du calendrier français.
 DAY_TIME_ZONE = "Europe/Paris"
 
@@ -102,15 +102,15 @@ def transform_national_daily(weather: DataFrame) -> DataFrame:
 
 
 def department_weather(ctx: Context) -> int | None:
-    df = transform(ctx.read("silver/department_weather"), ctx.read("gold/wind_turbine_department"))
-    return ctx.write(df, "gold/department_weather", key=["department_code", "observed_at"])
+    df = transform(ctx.read("silver.department_weather"), ctx.read("gold.wind_turbine_department"))
+    return ctx.write(df, "gold.department_weather", key=["department_code", "observed_at"])
 
 
 def regional_weather_daily(ctx: Context) -> int | None:
-    df = transform_regional_daily(ctx.read("gold/department_weather"))
-    return ctx.write(df, "gold/regional_weather_daily", key=["region_code", "day"])
+    df = transform_regional_daily(ctx.read("gold.department_weather"))
+    return ctx.write(df, "gold.regional_weather_daily", key=["region_code", "day"])
 
 
 def national_weather_daily(ctx: Context) -> int | None:
-    df = transform_national_daily(ctx.read("gold/department_weather"))
-    return ctx.write(df, "gold/national_weather_daily", key=["day"])
+    df = transform_national_daily(ctx.read("gold.department_weather"))
+    return ctx.write(df, "gold.national_weather_daily", key=["day"])

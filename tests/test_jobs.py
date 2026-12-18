@@ -3,8 +3,10 @@
 from datetime import UTC, datetime
 
 from venturi import jobs
-from venturi.cli import may_write, parse_args, run
-from venturi.core.monitoring import load_runs, log_url, save_runs
+from venturi.core.context import GithubExecutionContext
+from venturi.core.monitoring.runs import load_runs, log_url, save_runs
+from venturi.core.storage import S3, S3Storage
+from venturi.main import parse_args, run
 
 LAYERS = ["landing", "bronze", "silver", "gold"]
 
@@ -55,50 +57,51 @@ def test_job_stops_after_a_failure_and_skips_the_following_steps(monkeypatch):
     assert runs[2].error == "Non lancé : fake.bronze.table en échec"
 
 
-def test_run_records_every_step_in_the_runs_table(monkeypatch, local_settings):
+def test_run_records_every_step_in_the_runs_table(monkeypatch, local_execution):
     _fake_job(monkeypatch)
     monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
     monkeypatch.setenv("GITHUB_RUN_ID", "42")
 
-    assert run(["fake"], local_settings) is False
-    recorded = load_runs(local_settings)
+    assert run(["fake"], local_execution) is False
+    recorded = load_runs(local_execution.get_storage())
     assert {row["step"]: row["status"] for row in recorded} == {
         "fake.landing.table": "success", "fake.bronze.table": "failed", "fake.silver.table": "skipped",
     }
     assert {row["log_url"] for row in recorded} == {"https://github.com/owner/repo/actions/runs/42"}
 
 
-def test_runs_accumulate_and_come_back_most_recent_first(local_settings):
+def test_runs_accumulate_and_come_back_most_recent_first(local_execution):
+    store = local_execution.get_storage()
     first = jobs.StepRun("e1", "j", "j.gold.t", "success", datetime(2026, 12, 1, tzinfo=UTC), datetime(2026, 12, 1, tzinfo=UTC), 5)
     second = jobs.StepRun("e2", "j", "j.gold.t", "failed", datetime(2026, 12, 2, tzinfo=UTC), datetime(2026, 12, 2, tzinfo=UTC), error="x")
     now = datetime(2026, 12, 15, tzinfo=UTC)
-    assert load_runs(local_settings, now) == []
-    save_runs([first], local_settings)
-    save_runs([second], local_settings)
-    recorded = load_runs(local_settings, now)
+    assert load_runs(store, now) == []
+    save_runs([first], store)
+    save_runs([second], store)
+    recorded = load_runs(store, now)
     assert [row["execution_id"] for row in recorded] == ["e2", "e1"]
     assert recorded[1]["started_at"] == datetime(2026, 12, 1, tzinfo=UTC) and recorded[1]["rows"] == 5
-    assert (local_settings.data_dir / "monitoring" / "runs" / "2026-12.jsonl").is_file()
+    assert (local_execution.data_dir / "monitoring" / "runs" / "2026-12.jsonl").is_file()
 
 
 def test_runs_are_kept_in_one_file_per_month_on_s3_and_old_months_are_not_read(fake_s3):
-    from venturi.core.settings import GITHUB
+    store = S3Storage(S3(bucket="venturi-lake", region="r"), fake_s3)
 
     def step_run(execution, day):
         return jobs.StepRun(execution, "j", "j.gold.t", "success", day, day, 5)
 
-    save_runs([step_run("e1", datetime(2026, 8, 30, tzinfo=UTC))], GITHUB, fake_s3)
-    save_runs([step_run("e2", datetime(2026, 11, 30, 23, 0, tzinfo=UTC))], GITHUB, fake_s3)
-    save_runs([step_run("e3", datetime(2026, 12, 1, tzinfo=UTC)), step_run("e3", datetime(2026, 12, 1, 0, 1, tzinfo=UTC))], GITHUB, fake_s3)
-    save_runs([step_run("e4", datetime(2026, 12, 2, tzinfo=UTC))], GITHUB, fake_s3)
+    save_runs([step_run("e1", datetime(2026, 8, 30, tzinfo=UTC))], store)
+    save_runs([step_run("e2", datetime(2026, 11, 30, 23, 0, tzinfo=UTC))], store)
+    save_runs([step_run("e3", datetime(2026, 12, 1, tzinfo=UTC)), step_run("e3", datetime(2026, 12, 1, 0, 1, tzinfo=UTC))], store)
+    save_runs([step_run("e4", datetime(2026, 12, 2, tzinfo=UTC))], store)
 
     assert sorted(key for _, key in fake_s3.objects) == [
         "venturi/data/monitoring/runs/2026-08.jsonl",
         "venturi/data/monitoring/runs/2026-11.jsonl",
         "venturi/data/monitoring/runs/2026-12.jsonl",
     ]
-    recorded = load_runs(GITHUB, datetime(2026, 12, 15, tzinfo=UTC), fake_s3)
+    recorded = load_runs(store, datetime(2026, 12, 15, tzinfo=UTC))
     # Octobre à décembre sont relus : août ne l'est plus.
     assert [row["execution_id"] for row in recorded] == ["e4", "e3", "e3", "e2"]
 
@@ -142,12 +145,11 @@ def test_cli_rejects_an_unknown_job():
         parse_args(["run", "inconnu"])
 
 
-def test_only_github_actions_writes_to_s3_unless_forced(monkeypatch, local_settings):
-    from venturi.core.settings import GITHUB
-
+def test_only_github_actions_writes_to_s3_unless_forced(monkeypatch, local_execution):
+    github = GithubExecutionContext()
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-    assert may_write(local_settings, force=False)
-    assert not may_write(GITHUB, force=False)
-    assert may_write(GITHUB, force=True)
+    assert local_execution.may_write(force=False)
+    assert not github.may_write(force=False)
+    assert github.may_write(force=True)
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
-    assert may_write(GITHUB, force=False)
+    assert github.may_write(force=False)

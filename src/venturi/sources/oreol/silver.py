@@ -77,8 +77,8 @@ def transform_wind_turbine(bronze: DataFrame) -> DataFrame:
 
 
 def wind_farm(ctx: Context) -> int | None:
-    return ctx.write(transform_wind_farm(ctx.read("bronze/wind_farm")), "silver/wind_farm", key=["farm_id"])
+    return ctx.write(transform_wind_farm(ctx.read("bronze.wind_farm")), "silver.wind_farm", key=["farm_id"])
 
 
 def wind_turbine(ctx: Context) -> int | None:
-    return ctx.write(transform_wind_turbine(ctx.read("bronze/wind_turbine")), "silver/wind_turbine", key=["turbine_id"])
+    return ctx.write(transform_wind_turbine(ctx.read("bronze.wind_turbine")), "silver.wind_turbine", key=["turbine_id"])

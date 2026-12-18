@@ -1,2 +1,2 @@
-"""Socle technique partagé par les sources : réglages, contexte, landing, lac, Spark,
-HTTP et supervision. Aucune règle métier ici."""
+"""Socle technique partagé par les sources : configuration, contexte, stockage,
+landing, Spark et supervision. Aucune règle métier ici."""

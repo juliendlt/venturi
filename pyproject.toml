@@ -10,12 +10,14 @@ dependencies = [
     "deltalake>=1.7.0",
     "pyarrow>=26.0.1",
     "pyspark>=4.2.0",
+    # Lecture de config/tables.yaml.
+    "pyyaml>=6.0.5",
     # Base des fuseaux horaires, absente de Windows : demandée par pyarrow et zoneinfo.
     "tzdata>=2026.6",
 ]
 
 [project.scripts]
-venturi = "venturi.cli:main"
+venturi = "venturi.main:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -1,6 +1,7 @@
 # 0018 – Simplification : un module par source et par couche, sans config des tables ni planificateur
 
-- **Statut** : Proposée
+- **Statut** : Proposée ; `config/venturi.toml`, `Settings`, `cli.py` et la table désignée
+  par son chemin sont remplacés par [0021](0021-contextes-execution-tables-yaml-bronze-historise.md)
 - **Date** : 2026-12-14
 - **Remplace** : [0001](0001-configuration-des-tables-en-yaml.md) (tables en YAML),
   [0002](0002-nomenclature-des-tables.md) et [0003](0003-identifiant-logique-et-nom-physique.md)

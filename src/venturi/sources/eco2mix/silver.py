@@ -51,6 +51,6 @@ def transform(bronze: DataFrame) -> DataFrame:
 
 
 def regional_energy(ctx: Context) -> int | None:
-    df = transform(ctx.read("bronze/regional_energy"))
-    # Fusion : le bronze ne couvre que les derniers jours, le silver garde tout l'historique.
-    return ctx.merge(df, "silver/regional_energy", key=["region_code", "measured_at"])
+    df = transform(ctx.read("bronze.regional_energy"))
+    # Fusion : une mesure connue est mise à jour, une nouvelle ajoutée (ADR 0020).
+    return ctx.merge(df, "silver.regional_energy", key=["region_code", "measured_at"])
