@@ -78,13 +78,13 @@ flowchart TB
     classDef src fill:#fff3c4,stroke:#c9a227,color:#3d3000
     classDef site fill:#e3f2fd,stroke:#1e88e5,color:#0d2a45
 
-    CLI["cli.py<br/>venturi run / export"]:::core
+    CLI["main.py<br/>venturi run / export"]:::core
     JOBS["jobs.py<br/>JOBS : listes d'étapes, run_job"]:::core
-    CTX["core/context.py<br/>Context : spark, landing, read, write"]:::core
-    CONF["config/venturi.toml<br/>environnements, HTTP, rétention, fraîcheur"]:::core
-    SET["core/settings.py<br/>CONFIG, local / github : uri, storage_options"]:::core
-    MONI["core/monitoring.py<br/>monitoring/runs"]:::core
-    LIB["core/ : landing.py · http_client.py<br/>lake.py · spark.py"]:::core
+    CTX["core/context/context.py<br/>Context : spark, storage, read, write, append, merge"]:::core
+    CONF["config/tables.yaml<br/>tables : path, version"]:::core
+    SET["core/context/<br/>ExecutionContext : local / github<br/>get_spark, get_storage"]:::core
+    MONI["core/monitoring/runs.py<br/>monitoring/runs"]:::core
+    LIB["core/ : storage/ · landing/<br/>spark/ · config/"]:::core
 
     subgraph SOURCES["sources/&lt;source&gt;/"]
         L["landing.py"]:::src
@@ -98,9 +98,11 @@ flowchart TB
     CLI --> JOBS --> SOURCES
     CLI --> MONI
     CLI --> SITE
-    SOURCES --> CTX --> SET --> CONF
-    CTX --> LIB
+    CLI --> SET --> CTX
+    SOURCES --> CTX --> CONF
+    SET --> LIB
     SITE --> SET
+    SITE --> CONF
     SITE --> MONI
 ```
 
@@ -109,14 +111,17 @@ flowchart TB
   `<source>.<couche>.<table>`.
 - **Une transformation** est une fonction pure `transform(df…) -> df`, à côté de son
   étape, testée sans lac.
-- **Le `Context`** donne à l'étape la session Spark (créée à la première
-  utilisation), la landing, et `read(table)` / `write(df, table)` pour les tables
-  Delta, désignées par leur chemin `<couche>/<table>`.
-- **`core/`** regroupe le socle technique (réglages, contexte, landing, lac, Spark,
-  HTTP, supervision), sans règle métier.
-- **`core/settings.py`** est le seul endroit qui sait où sont les données : `data/` en
-  local, `s3://venturi-lake/venturi/data/` pour `github`. Il lit `config/venturi.toml`,
-  qui porte ce qu'on ajuste sans toucher au code.
+- **Le `Context`** donne à l'étape la session Spark, le stockage, et `read(table)` /
+  `write(df, table)` / `append` / `merge` pour les tables Delta, désignées par leur
+  identifiant `<couche>.<table>` ; leur chemin et leur version sont dans
+  `config/tables.yaml`.
+- **`core/`** regroupe le socle technique (réglages, contexte, stockage, landing, lac,
+  Spark, HTTP, supervision), sans règle métier.
+- **`core/context/`** est le seul endroit qui sait où sont les données : un
+  `ExecutionContext` par environnement (`data/` pour `local`,
+  `s3://venturi-lake/venturi/data/` pour `github`) fournit la session Spark et le
+  stockage (`Storage`, `core/storage/`), et construit le `Context`. La landing, le
+  lac et la supervision sont des fonctions qui reçoivent ce stockage (ADR 0021).
 
 ## 3. Lignage des données
 
@@ -192,7 +197,7 @@ flowchart LR
 | Couche | Contenu | Règles |
 |---|---|---|
 | Landing | Extractions RTE et Open-Meteo sous `raw/<source>/<jeu>/`, en local ou sur S3 | Fichiers horodatés (`20261205T083000Z.csv`), purgés après 3 jours ; une réponse vide n'écrit rien ([ADR 0015](adr/0015-sources-temps-reel.md)). OREOL et les contours sont lus dans le dépôt, sans landing. |
-| Bronze | Copie fidèle des fichiers bruts | Schéma déclaré, une colonne `StringType` par champ, plus `_source_file` ([ADR 0007](adr/0007-schemas-bronze-en-chaine.md)). |
+| Bronze | Copie fidèle des fichiers bruts ; les extractions des sources temps réel y sont ajoutées et gardées (ADR 0021) | Schéma déclaré, une colonne `StringType` par champ, plus `_source_file` ([ADR 0007](adr/0007-schemas-bronze-en-chaine.md)). |
 | Silver | Une ligne par entité, typée | Un seul `select`, colonnes en anglais, `cast` strict ; dédoublonnage qui garde le fichier source le plus récent ([ADR 0009](adr/0009-transformations-silver.md)). Les silver temporels sont écrits par fusion sur leur clé et gardent tout l'historique ([ADR 0020](adr/0020-historisation-et-agregats-journaliers.md)). |
 | Gold | Dimensions, agrégats et faits | Jointure à gauche, puis un seul `select` ([ADR 0010](adr/0010-dimensions-gold.md)) ; les agrégats par territoire lisent `gold/wind_turbine` ([ADR 0012](adr/0012-agregats-gold-par-territoire.md)) ; les agrégats journaliers lisent les faits gold ([ADR 0020](adr/0020-historisation-et-agregats-journaliers.md)). Chaque table déclare sa clé, contrôlée avant l'écriture. |
 
@@ -210,14 +215,14 @@ sequenceDiagram
     participant Lake as Lac (local ou S3)
     participant Mon as monitoring/runs
 
-    CLI->>CLI: Context(settings), identifiant d'exécution
+    CLI->>CLI: ExecutionContext.configure(), identifiant d'exécution
     loop pour chaque job demandé
         loop pour chaque étape du job
             alt une étape précédente a échoué
                 Job->>Job: statut « skipped »
             else
                 Job->>Step: étape(ctx)
-                Step->>Lake: lit, écrit (Spark à la première utilisation)
+                Step->>Lake: lit, écrit (session Spark démarrée par configure())
                 Step-->>Job: lignes écrites, ou exception
             end
         end
@@ -319,8 +324,9 @@ récentes est donc signalée. L'onglet montre l'état au moment de l'export.
 
 ## 6. Catalogue des tables
 
-Une table est désignée par son chemin `<couche>/<table>` ; la même table garde le même
-nom d'une couche à l'autre.
+Une table est désignée dans le code par son identifiant `<couche>.<table>` et vit dans
+le lac sous le chemin `<couche>/<table>` (`config/tables.yaml`) ; la même table garde
+le même nom d'une couche à l'autre.
 
 | Table | Couches | Grain gold | Colonnes gold principales |
 |---|---|---|---|

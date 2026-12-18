@@ -19,8 +19,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from ...core.context import Context
-from ...core.http_client import http_get
-from ...core.settings import CONFIG
+from ...core.landing.files import purge, save
+from ...core.landing.http_client import http_get
 from . import LANDING_FOLDER, SOURCE
 
 logger = logging.getLogger(__name__)
@@ -31,8 +31,8 @@ PARAMS = {
     "wind_speed_unit": "ms",
     "timeformat": "unixtime",
 }
-# Fichiers plus anciens supprimés à chaque extraction (config/venturi.toml).
-RETENTION_DAYS = CONFIG["sources"]["weather"]["retention_days"]
+# Fichiers plus anciens supprimés à chaque extraction : le bronze en garde le contenu.
+RETENTION_DAYS = 3
 DEPARTMENT_CENTERS = Path(__file__).with_name("department_centers.csv")
 
 
@@ -76,8 +76,8 @@ def department_weather(ctx: Context) -> int:
     }
     payload = json.loads(http_get(URL, params, SOURCE.label))
     lines = to_json_lines(points, payload)
-    path = ctx.landing.save(LANDING_FOLDER, "\n".join(lines).encode("utf-8"), "jsonl", now)
+    path = save(ctx.storage, LANDING_FOLDER, "\n".join(lines).encode("utf-8"), "jsonl", now)
     logger.info("%d lignes déposées dans %s", len(lines), path)
-    purged = ctx.landing.purge(LANDING_FOLDER, now - timedelta(days=RETENTION_DAYS))
+    purged = purge(ctx.storage, LANDING_FOLDER, now - timedelta(days=RETENTION_DAYS))
     logger.info("%d fichier(s) de plus de %d jours supprimé(s)", purged, RETENTION_DAYS)
     return len(lines)

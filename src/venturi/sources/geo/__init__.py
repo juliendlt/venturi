@@ -1,7 +1,7 @@
 """Contours des régions et des départements (france-geojson), versionnés dans le dépôt
 et servis tels quels à la carte."""
 
-from ...core.settings import REPO_RAW
+from ...core.config.settings import REPO_RAW
 from ..source import Source
 
 SOURCE = Source(

@@ -10,18 +10,21 @@ lecture, et cohérent avec les ADR (structure : ADR 0018).
 ## Grille de relecture
 
 1. **Place du code** : une source par dossier `src/venturi/sources/<source>/`, un
-   module par couche (`landing`, `bronze`, `silver`, `gold`). Le cœur (`cli`, `jobs`,
-   `context`, `settings`, `landing`, `lake`, `spark`, `monitoring`, `http_client`) ne
+   module par couche (`landing`, `bronze`, `silver`, `gold`). Le cœur (`main`, `jobs`,
+   `core/` : `config`, `context`, `storage`, `landing`, `spark`, `monitoring`) ne
    connaît aucune source, sauf `jobs.py` qui les enchaîne. `site/` ne lance jamais
    Spark.
 2. **Dépendances fonctionnelles** : une landing ne lit ni le lac ni une autre source ;
    les croisements entre sources se font en gold. Les transformations sont des
    fonctions pures `transform(df…) -> df`, testables sans lac.
-3. **Environnement** : seul `core/settings.py` sait où sont les données (local ou S3).
-   Aucun `if` d'environnement dans une étape ; une table est un chemin
-   `<couche>/<table>` passé à `ctx.read` / `ctx.write`.
-4. **Simplicité** : des fonctions plutôt que des classes ; en config (`config/venturi.toml`)
-   seulement les valeurs qu'on ajuste, jamais les tables ni les jobs ; pas
+3. **Environnement** : seuls les `ExecutionContext` de `core/context/` savent où sont
+   les données (local ou S3) ; ils fournissent Spark (`get_spark`) et un seul client
+   de stockage (`get_storage` : `Storage`, `LocalStorage`, `S3Storage`). La landing, le
+   lac et la supervision sont des fonctions qui reçoivent ce `Storage`, sans classe
+   par environnement (ADR 0021). Aucun `if` d'environnement dans une étape ; une table est un
+   identifiant `<couche>.<table>` de `config/tables.yaml` passé à `ctx.read` / `ctx.write`.
+4. **Simplicité** : des fonctions pour les étapes et les transformations ; en config
+   seulement les tables (`config/tables.yaml`), jamais les jobs ni des réglages ; pas
    de registre, de fabrique ni d'interface « au cas où » ; pas de boucle qui génère
    un schéma. La répétition explicite est préférée.
 5. **Traçabilité** : chaque étape est dans un job de `jobs.py` et rend ses lignes

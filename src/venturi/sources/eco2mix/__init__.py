@@ -1,7 +1,6 @@
 """RTE eco2mix régional temps réel, publié par ODRÉ : production par filière et par
 région, au quart d'heure."""
 
-from ...core.settings import CONFIG
 from ..source import Source
 
 SOURCE = Source(
@@ -10,9 +9,10 @@ SOURCE = Source(
     attribution="RTE eco2mix via ODRÉ",
     license="Licence Ouverte Etalab 2.0",
     url="https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-tr/",
-    freshness_table="gold/regional_energy",
+    freshness_table="gold.regional_energy",
     freshness_column="measured_at",
-    freshness_minutes=CONFIG["sources"]["eco2mix"]["freshness_minutes"],
+    # eco2mix temps réel est publié avec environ 1 h de retard.
+    freshness_minutes=180,
 )
 
 # Dossier des fichiers extraits, sous la landing.

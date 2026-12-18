@@ -34,8 +34,8 @@ def transform(bronze: DataFrame) -> DataFrame:
 
 
 def <table>(ctx: Context) -> int | None:
-    df = transform(ctx.read("bronze/<table>"))
-    return ctx.write(df, "silver/<table>", key=["<colonne de clé>"])
+    df = transform(ctx.read("bronze.<table>"))
+    return ctx.write(df, "silver.<table>", key=["<colonne de clé>"])
 ```
 
 Quand un module porte plusieurs tables, nommer les transformations
@@ -50,7 +50,7 @@ Quand un module porte plusieurs tables, nommer les transformations
 - **Gold** (ADR 0010, 0012) : jointure à gauche puis un seul `select` ; un agrégat
   par `groupBy(...).agg(...)` lisible. Les seuils métier sont des constantes
   nommées en tête de fichier, avec leur source. Seule couche qui lit une autre
-  source (ex. `ctx.read("gold/wind_turbine_region")`).
+  source (ex. `ctx.read("gold.wind_turbine_region")`).
 - La fonction `transform` est pure (DataFrame → DataFrame) : c'est elle qu'on teste.
 - `key` est la clé de la table : `ctx.write` fait échouer l'étape si elle est absente
   ou en double, ou si la table est vide.

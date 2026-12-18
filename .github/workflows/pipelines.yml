@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       eco2mix_lookback_hours:
-        description: "Recharger l'historique eco2mix : fenêtre d'extraction en heures (vide : celle de config/venturi.toml)"
+        description: "Recharger l'historique eco2mix : fenêtre d'extraction en heures (vide : 48)"
         required: false
         default: ""
   push:
@@ -77,7 +77,8 @@ jobs:
           ECO2MIX_LOOKBACK_HOURS: ${{ inputs.eco2mix_lookback_hours }}
           AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
-      # L'export tourne même si un job a échoué : l'échec est visible dans la supervision.
+      # L'export tourne même si un job a échoué : l'échec d'une étape est visible dans la
+      # supervision (un Spark qui ne démarre pas n'y laisse pas de ligne, seulement ce log).
       - name: Exporte la carte et la supervision
         id: export
         if: ${{ !cancelled() }}

@@ -1,8 +1,8 @@
 """Onglet Historique : KPI journaliers de la production éolienne, par périmètre (US-17).
 
-Les valeurs viennent des agrégats gold journaliers (`gold/regional_energy_daily`,
-`gold/national_energy_daily`, `gold/regional_weather_daily`,
-`gold/national_weather_daily`). Ce module les met en séries continues et calcule le
+Les valeurs viennent des agrégats gold journaliers (`gold.regional_energy_daily`,
+`gold.national_energy_daily`, `gold.regional_weather_daily`,
+`gold.national_weather_daily`). Ce module les met en séries continues et calcule le
 contexte de chaque KPI : valeur du dernier jour complet, écart aux moyennes des 7 et
 30 jours précédents, tendance, minimum et maximum de chaque période. La page affiche
 ces chiffres sans les recalculer.

@@ -1,7 +1,7 @@
 """Registre OREOL des parcs éoliens et des aérogénérateurs, versionné dans le dépôt
 (`data/raw/oreol/`) et mis à jour à la main."""
 
-from ...core.settings import REPO_RAW
+from ...core.config.settings import REPO_RAW
 from ..source import Source
 
 SOURCE = Source(

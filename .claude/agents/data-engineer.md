@@ -22,14 +22,15 @@ traçables.
   `bronze.py`, `silver.py`, `gold.py`.
 - Une étape est une fonction `table(ctx) -> lignes écrites`, nommée comme sa table,
   ajoutée à son job dans `src/venturi/jobs.py`.
-- Le `Context` fournit `ctx.spark` (créé à la première utilisation), `ctx.landing`,
-  `ctx.read("<couche>/<table>")` et `ctx.write(df, "<couche>/<table>", key=[...])` (clé de la table, contrôlée avant
-  l'écriture en silver et en gold). Une étape ne
+- Le `Context` fournit `ctx.spark`, `ctx.storage`,
+  `ctx.read("<couche>.<table>")` et `ctx.write(df, "<couche>.<table>", key=[...])` (clé de la table, contrôlée avant
+  l'écriture en silver et en gold), `ctx.append` (bronze historisé) et `ctx.merge`
+  (silver historisé). Toute table est déclarée dans `config/tables.yaml` (ADR 0021). Une étape ne
   crée ni session Spark, ni client, et ne connaît pas l'environnement.
 
 ## Règles de code
 
-- Landing : `http_get` puis `ctx.landing.save` ; ne lit rien du lac ni d'une autre
+- Landing : `http_get` puis `save(ctx.storage, ...)` (`core/landing/files.py`) ; ne lit rien du lac ni d'une autre
   source. Purge des fichiers plus vieux que `RETENTION_DAYS`.
 - Bronze : un `StructField` écrit par colonne, tout en `StringType`, lu par
   `lake.read_csv` ou `lake.read_json_lines` (avec `_source_file`).

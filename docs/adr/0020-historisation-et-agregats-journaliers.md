@@ -1,6 +1,7 @@
 # 0020 – Historisation des silver temporels par fusion, agrégats gold journaliers
 
-- **Statut** : Proposée
+- **Statut** : Proposée ; le bronze réécrit et les seuils en TOML sont remplacés par
+  [0021](0021-contextes-execution-tables-yaml-bronze-historise.md)
 - **Date** : 2026-12-15
 - **Complète** : [0018](0018-simplification.md) (écriture des tables), [0012](0012-agregats-gold-par-territoire.md)
   (agrégats gold).

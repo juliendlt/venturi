@@ -10,15 +10,13 @@ import urllib.parse
 import urllib.request
 from collections.abc import Mapping
 
-from .settings import CONFIG
-
 logger = logging.getLogger(__name__)
 
 USER_AGENT = "venturi-data-prep (projet open data)"
-# Réglés dans config/venturi.toml.
-TIMEOUT_SECONDS = CONFIG["http"]["timeout_seconds"]
-RETRIES = CONFIG["http"]["retries"]
-BACKOFF_SECONDS = CONFIG["http"]["backoff_seconds"]
+TIMEOUT_SECONDS = 30
+RETRIES = 3
+# Attente avant la tentative n : n × BACKOFF_SECONDS.
+BACKOFF_SECONDS = 5
 
 
 class SourceUnavailableError(Exception):

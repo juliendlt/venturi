@@ -10,14 +10,12 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from ..core.settings import CONFIG
-
 Rows = list[dict[str, Any]]
 
 # Coordonnées arrondies à 5 décimales (environ 1 m).
 COORDINATES = {"lon", "lat", "west", "east", "south", "north"}
 # Profondeur de la courbe de production envoyée avec chaque région.
-SERIES_HOURS = CONFIG["site"]["series_hours"]
+SERIES_HOURS = 24
 
 REGION_COLUMNS = {
     "code": "region_code",

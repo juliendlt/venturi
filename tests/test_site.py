@@ -67,17 +67,17 @@ def test_source_is_late_when_its_data_is_too_old():
     assert supervision.freshness(OREOL, None, NOW) | {"late": False} == supervision.freshness(OREOL, None, NOW)
 
 
-def test_export_refuses_a_folder_that_is_not_an_export(tmp_path, local_settings):
+def test_export_refuses_a_folder_that_is_not_an_export(tmp_path, local_execution):
     (tmp_path / "notes.txt").write_text("à garder", encoding="utf-8")
     with pytest.raises(SystemExit):
-        export.export(tmp_path, local_settings)
+        export.export(tmp_path, local_execution)
     assert (tmp_path / "notes.txt").exists()
 
 
-def test_export_writes_page_datasets_contours_and_supervision(tmp_path, local_settings):
+def test_export_writes_page_datasets_contours_and_supervision(tmp_path, local_execution):
     out = tmp_path / "site"
-    export.export(out, local_settings)
-    export.export(out, local_settings)  # un export précédent est remplacé
+    export.export(out, local_execution)
+    export.export(out, local_execution)  # un export précédent est remplacé
 
     for path in ["index.html", "static/map.js", "api/meta.json", "api/regions.json", "api/energy.json", "api/sources.json",
                  "api/geo/regions.json", "api/geo/departments.json", "api/monitoring.json", "api/history.json"]:

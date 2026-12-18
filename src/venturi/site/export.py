@@ -15,8 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..core.monitoring import load_runs
-from ..core.settings import CONFIG
+from ..core.monitoring.runs import load_runs
 from ..jobs import all_step_names
 from ..sources import SOURCES
 from ..sources.geo import DEPARTMENT_BOUNDARY, REGION_BOUNDARY
@@ -24,7 +23,8 @@ from . import datasets, history, supervision
 from .tables import read_table, table_info
 
 if TYPE_CHECKING:
-    from ..core.settings import Settings
+    from ..core.context import ExecutionContext
+    from ..core.storage import Storage
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +32,8 @@ STATIC_DIR = Path(__file__).parent / "static"
 # La carte montre les dernières valeurs des sources temps réel : les tables historisées
 # ne sont relues que sur cette profondeur.
 RECENT_DAYS = 7
-# Profondeur de l'onglet Historique (config/venturi.toml).
-HISTORY_DAYS = CONFIG["history"]["days"]
+# Profondeur de l'onglet Historique.
+HISTORY_DAYS = 365
 
 
 def to_json(payload: Any) -> str:
@@ -51,25 +51,25 @@ def write_json(out: Path, path: str, payload: Any) -> None:
     target.write_text(to_json(payload), encoding="utf-8")
 
 
-def map_datasets(settings: Settings, now: datetime) -> dict[str, Any]:
+def map_datasets(storage: Storage, now: datetime) -> dict[str, Any]:
     """Jeux de données de la carte, par chemin servi."""
     recent = now - timedelta(days=RECENT_DAYS)
 
     def read(table: str, columns: dict[str, str], since: tuple[str, datetime] | None = None) -> datasets.Rows:
-        return read_table(settings, table, list(columns.values()), since)
+        return read_table(storage, table, list(columns.values()), since)
 
     return {
-        "api/regions.json": datasets.rename(read("gold/wind_turbine_region", datasets.REGION_COLUMNS), datasets.REGION_COLUMNS),
+        "api/regions.json": datasets.rename(read("gold.wind_turbine_region", datasets.REGION_COLUMNS), datasets.REGION_COLUMNS),
         "api/departments.json": datasets.rename(
-            read("gold/wind_turbine_department", datasets.DEPARTMENT_COLUMNS), datasets.DEPARTMENT_COLUMNS
+            read("gold.wind_turbine_department", datasets.DEPARTMENT_COLUMNS), datasets.DEPARTMENT_COLUMNS
         ),
-        "api/farms.json": datasets.rename(read("gold/wind_farm", datasets.FARM_COLUMNS), datasets.FARM_COLUMNS),
-        "api/turbines.json": datasets.placed_turbines(read("gold/wind_turbine", datasets.TURBINE_COLUMNS)),
+        "api/farms.json": datasets.rename(read("gold.wind_farm", datasets.FARM_COLUMNS), datasets.FARM_COLUMNS),
+        "api/turbines.json": datasets.placed_turbines(read("gold.wind_turbine", datasets.TURBINE_COLUMNS)),
         "api/energy.json": datasets.latest_energy(
-            read("gold/regional_energy", datasets.ENERGY_COLUMNS, since=("measured_at", recent))
+            read("gold.regional_energy", datasets.ENERGY_COLUMNS, since=("measured_at", recent))
         ),
         "api/weather.json": datasets.latest_weather(
-            read("gold/department_weather", datasets.WEATHER_COLUMNS, since=("observed_at", recent))
+            read("gold.department_weather", datasets.WEATHER_COLUMNS, since=("observed_at", recent))
         ),
         # Source, licence et lien de chaque source, pour l'attribution affichée (US-05).
         "api/sources.json": {
@@ -86,45 +86,45 @@ ENERGY_DAILY_COLUMNS = [
 WEATHER_DAILY_COLUMNS = ["day", "is_complete", "wind_speed_100m_ms", "last_observed_at"]
 
 
-def history_dataset(settings: Settings) -> dict[str, Any]:
+def history_dataset(storage: Storage) -> dict[str, Any]:
     """KPI journaliers de l'onglet Historique, lus dans les agrégats gold journaliers (US-17)."""
     return history.build(
-        read_table(settings, "gold/regional_energy_daily", ["region_code", "region_name", *ENERGY_DAILY_COLUMNS]),
-        read_table(settings, "gold/national_energy_daily", ENERGY_DAILY_COLUMNS),
-        read_table(settings, "gold/regional_weather_daily", ["region_code", *WEATHER_DAILY_COLUMNS]),
-        read_table(settings, "gold/national_weather_daily", WEATHER_DAILY_COLUMNS),
+        read_table(storage, "gold.regional_energy_daily", ["region_code", "region_name", *ENERGY_DAILY_COLUMNS]),
+        read_table(storage, "gold.national_energy_daily", ENERGY_DAILY_COLUMNS),
+        read_table(storage, "gold.regional_weather_daily", ["region_code", *WEATHER_DAILY_COLUMNS]),
+        read_table(storage, "gold.national_weather_daily", WEATHER_DAILY_COLUMNS),
         HISTORY_DAYS,
     )
 
 
-def latest_data_at(settings: Settings, table: str, column: str) -> datetime | None:
-    values = [row[column] for row in read_table(settings, table, [column]) if row[column] is not None]
+def latest_data_at(storage: Storage, table: str, column: str) -> datetime | None:
+    values = [row[column] for row in read_table(storage, table, [column]) if row[column] is not None]
     if not values:
         return None
     latest = max(values)
     return latest if latest.tzinfo else latest.replace(tzinfo=UTC)
 
 
-def monitoring(settings: Settings, now: datetime) -> dict[str, Any]:
+def monitoring(storage: Storage, now: datetime) -> dict[str, Any]:
     step_names = all_step_names()
     sources = [
         supervision.freshness(
             source,
-            latest_data_at(settings, source.freshness_table, source.freshness_column) if source.freshness_table else None,
+            latest_data_at(storage, source.freshness_table, source.freshness_column) if source.freshness_table else None,
             now,
         )
         for source in SOURCES
     ]
-    # Une table par étape bronze, silver ou gold : `eco2mix.silver.regional_energy` -> `silver/regional_energy`.
+    # Une table par étape bronze, silver ou gold : `eco2mix.silver.regional_energy` -> `silver.regional_energy`.
     tables = [
-        table_info(settings, f"{layer}/{table}")
+        table_info(storage, f"{layer}.{table}")
         for layer, table in (name.split(".")[1:] for name in step_names)
         if layer != "landing"
     ]
-    return supervision.build(load_runs(settings), step_names, sources, tables, now)
+    return supervision.build(load_runs(storage), step_names, sources, tables, now)
 
 
-def export(out: Path, settings: Settings) -> None:
+def export(out: Path, execution: ExecutionContext) -> None:
     # Le dossier est vidé : on refuse un dossier qui n'est pas un export précédent.
     if out.exists() and any(out.iterdir()) and not (out / "api" / "meta.json").exists():
         raise SystemExit(f"{out} n'est ni vide ni un export VENTURI : choisir un autre dossier")
@@ -144,9 +144,10 @@ def export(out: Path, settings: Settings) -> None:
     shutil.copy(REGION_BOUNDARY, out / "api" / "geo" / "regions.json")
     shutil.copy(DEPARTMENT_BOUNDARY, out / "api" / "geo" / "departments.json")
 
-    payloads = map_datasets(settings, now)
-    payloads["api/history.json"] = history_dataset(settings)
-    payloads["api/monitoring.json"] = monitoring(settings, now)
+    storage = execution.get_storage()
+    payloads = map_datasets(storage, now)
+    payloads["api/history.json"] = history_dataset(storage)
+    payloads["api/monitoring.json"] = monitoring(storage, now)
     for path, payload in payloads.items():
         write_json(out, path, payload)
     logger.info("Site exporté dans %s : %d jeux de données", out, len(payloads))

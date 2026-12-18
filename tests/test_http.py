@@ -5,8 +5,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from venturi.core import http_client
-from venturi.core.http_client import SourceUnavailableError, http_get
+from venturi.core.landing import http_client
+from venturi.core.landing.http_client import SourceUnavailableError, http_get
 
 
 @pytest.fixture

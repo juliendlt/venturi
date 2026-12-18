@@ -5,7 +5,7 @@ Préparation des données du projet **VENTURI** : analyse des pertes de producti
 [note de cadrage](docs/projet_VENTURI_cadrage.md).
 
 Les données suivent une architecture en médaillon. Une table est un chemin dans le
-lac, `<couche>/<table>` :
+lac, `<couche>/<table>`, déclaré dans `config/tables.yaml` :
 
 | Couche | Rôle | Tables |
 |---|---|---|
@@ -100,37 +100,34 @@ ECO2MIX_LOOKBACK_HOURS=720 uv run venturi run eco2mix
 
 ## Réglages
 
-Ce qu'on ajuste sans toucher au code est dans [`config/venturi.toml`](config/venturi.toml) :
+Les tables du lac sont déclarées dans [`config/tables.yaml`](config/tables.yaml), par
+couche : `path` (chemin dans le lac) et `version` (version du schéma). Le code les
+désigne par leur identifiant, `<couche>.<table>` (`silver.regional_energy`).
 
-| Section | Réglages |
-|---|---|
-| `[environments.<nom>]` | bucket, région, endpoint et préfixe S3 ; sans bucket, données sous `data/`. Chaque environnement est un choix de `--env` |
-| `[http]` | délai maximal, nombre de tentatives, attente entre deux tentatives |
-| `[sources.<source>]` | fenêtre d'extraction, rétention de la landing, seuil de fraîcheur |
-| `[history]` | nombre de mesures à partir duquel un jour est complet, profondeur exportée |
-| `[site]` | longueur de la courbe de production |
-
-Le niveau des logs Spark est dans `config/log4j2-spark.properties`. Les tables, les
-schémas et les jobs restent dans le code ; les clés S3 restent des variables
-d'environnement.
+Il n'y a pas d'autre fichier de réglages : les délais HTTP, la fenêtre d'extraction,
+la rétention de la landing et les seuils sont des constantes à côté du code qui les
+utilise. Le stockage de chaque environnement est décrit par son `ExecutionContext`
+(`src/venturi/core/context/`). Le niveau des logs Spark est dans
+`config/log4j2-spark.properties` ; les clés S3 restent des variables d'environnement.
 
 ## Architecture
 
 Vue détaillée, avec diagrammes : [docs/architecture.md](docs/architecture.md).
-Décision de structure : [ADR 0018](docs/adr/0018-simplification.md).
+Décisions de structure : [ADR 0018](docs/adr/0018-simplification.md) et
+[ADR 0021](docs/adr/0021-contextes-execution-tables-yaml-bronze-historise.md).
 
 ```
 src/venturi/
-  cli.py              commande venturi : run et export
+  main.py             commande venturi : run et export
   jobs.py             jobs : liste ordonnée des étapes de chaque source
   core/               socle technique, sans règle métier
-    settings.py       lecture de config/venturi.toml, emplacement des données
-    context.py        ce que reçoit chaque étape : spark, landing, read, write
-    landing.py        dépôt des fichiers bruts, local ou S3
-    http_client.py    requêtes HTTP vers les sources
-    lake.py           lecture des fichiers bruts, lecture et écriture Delta
-    spark.py          session Spark
-    monitoring.py     supervision : fichiers mensuels monitoring/runs/
+    config/           settings.py (emplacements fixes), tables.py (config/tables.yaml)
+    context/          Context des étapes, et un ExecutionContext par environnement
+                      (local, github) qui fournit Spark et le stockage
+    storage/          Storage : base.py, local.py, s3.py
+    landing/          http_client.py (requêtes HTTP), files.py (dépôt et purge)
+    spark/            session.py (session Spark), lake.py (fichiers bruts, tables Delta)
+    monitoring/       runs.py : fichiers mensuels monitoring/runs/
   sources/<source>/   __init__.py (métadonnées), landing.py, bronze.py, silver.py, gold.py
   site/               export statique : jeux de données, supervision, page Leaflet
 ```
@@ -156,7 +153,7 @@ Mise en place, une fois :
 1. Créer un compte [Backblaze B2](https://www.backblaze.com/cloud-storage), puis un
    bucket privé. Reporter son nom, sa région et son endpoint S3 (affichés sur la
    page du bucket, par exemple `s3.eu-central-003.backblazeb2.com`) dans
-   la section `[environments.github]` de `config/venturi.toml`.
+   `src/venturi/core/context/githubExecutionContext.py`.
 2. Créer une *Application Key* limitée à ce bucket, en lecture et écriture.
 3. Dans le dépôt GitHub, *Settings → Secrets and variables → Actions*, ajouter
    `B2_KEY_ID` (keyID) et `B2_APPLICATION_KEY` (applicationKey).

@@ -48,6 +48,6 @@ def transform(bronze: DataFrame) -> DataFrame:
 
 
 def department_weather(ctx: Context) -> int | None:
-    df = transform(ctx.read("bronze/department_weather"))
-    # Fusion : le bronze ne couvre que les derniers jours, le silver garde tout l'historique.
-    return ctx.merge(df, "silver/department_weather", key=["department_code", "observed_at"])
+    df = transform(ctx.read("bronze.department_weather"))
+    # Fusion : une mesure connue est mise à jour, une nouvelle ajoutée (ADR 0020).
+    return ctx.merge(df, "silver.department_weather", key=["department_code", "observed_at"])

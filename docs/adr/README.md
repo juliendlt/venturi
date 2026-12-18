@@ -22,9 +22,10 @@ décidé, ses conséquences et les alternatives écartées.
 | [0015](0015-sources-temps-reel.md) | Sources temps réel : RTE eco2mix, Open-Meteo et contours des régions | Proposée, points météo remplacés par 0018 | 2026-12-05 |
 | [0016](0016-hebergement-github-actions-s3.md) | Hébergement : GitHub Actions, stockage objet S3 (Backblaze B2) et GitHub Pages | Proposée, planificateur remplacé par 0018 | 2026-12-06 |
 | [0017](0017-runners-par-plateforme.md) | Un runner par plateforme d'exécution, interfaces rangées par thème | Remplacée par 0018 | 2026-12-14 |
-| [0018](0018-simplification.md) | Un module par source et par couche, sans config des tables ni planificateur | Proposée | 2026-12-14 |
+| [0018](0018-simplification.md) | Un module par source et par couche, sans config des tables ni planificateur | Proposée, config TOML et `Settings` remplacés par 0021 | 2026-12-14 |
 | [0019](0019-supervision-en-fichiers-mensuels.md) | Supervision en fichiers JSON Lines mensuels | Proposée | 2026-12-15 |
-| [0020](0020-historisation-et-agregats-journaliers.md) | Historisation des silver temporels par fusion, agrégats gold journaliers | Proposée | 2026-12-15 |
+| [0020](0020-historisation-et-agregats-journaliers.md) | Historisation des silver temporels par fusion, agrégats gold journaliers | Proposée, bronze réécrit remplacé par 0021 | 2026-12-15 |
+| [0021](0021-contextes-execution-tables-yaml-bronze-historise.md) | Contextes d'exécution par environnement, tables en YAML, bronze historisé | Proposée | 2026-12-17 |
 
 ## Ajouter une décision
 

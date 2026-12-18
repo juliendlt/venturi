@@ -1,12 +1,17 @@
-"""Bronze Open-Meteo : tous les fichiers de la landing, structure imbriquée conservée,
-toutes valeurs en chaîne (y compris les nombres)."""
+"""Bronze Open-Meteo : toutes les extractions déposées dans la landing, structure
+imbriquée conservée, toutes valeurs en chaîne (y compris les nombres), historisées.
+
+Chaque exécution ajoute au bronze les fichiers de la landing qu'il ne contient pas
+encore (`_source_file`) : la landing est purgée, le bronze garde tout (ADR 0021).
+"""
 
 from __future__ import annotations
 
 from pyspark.sql.types import StringType, StructField, StructType
 
 from ...core.context import Context
-from ...core.lake import read_json_lines
+from ...core.landing.files import landing_uri
+from ...core.spark.lake import read_json_lines
 from . import LANDING_FOLDER
 
 CURRENT_SCHEMA = StructType(
@@ -42,5 +47,5 @@ SCHEMA = StructType(
 
 
 def department_weather(ctx: Context) -> int | None:
-    df = read_json_lines(ctx.spark, ctx.landing.spark_uri(LANDING_FOLDER), SCHEMA)
-    return ctx.write(df, "bronze/department_weather")
+    df = read_json_lines(ctx.spark, landing_uri(ctx.storage, LANDING_FOLDER), SCHEMA)
+    return ctx.append(df, "bronze.department_weather", key=["_source_file"])
