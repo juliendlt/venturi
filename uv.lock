@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 
 [[package]]
@@ -230,15 +230,15 @@ wheels = [
 
 [[package]]
 name = "delta-spark"
-version = "4.4.1"
+version = "4.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "importlib-metadata" },
     { name = "pyspark" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a2/1e/b5195a919c652d6d13a6ce48fcdb8191e999d1e64fbbe59ab8fe6202c8a8/delta_spark-4.4.1.tar.gz", hash = "sha256:5f1abe0529a879c68e21fde16d2c40efabeb7c97ac423d6ae1222d4b73b95872", size = 46844, upload-time = "2026-10-05T23:03:49.942Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c6/7f/eefefec7e1aeee4601add0935cae1539b8d7aef60c7e9873a7a661e06730/delta_spark-4.5.0.tar.gz", hash = "sha256:39af4774fc737a2fb9a295d5b6b83494631deaf42d4fdffc1370bfa0080b984e", size = 46830, upload-time = "2026-12-12T02:02:44.376Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f3/e9/3c92a1b3e8cde4d038bd396010e16cd27ec01e97c3debdbe6486e34d743f/delta_spark-4.4.1-py3-none-any.whl", hash = "sha256:224814c76071236dd98c23e8d01da9f43bec21af4129cae92822ca25e5becec7", size = 54967, upload-time = "2026-10-05T23:03:48.839Z" },
+    { url = "https://files.pythonhosted.org/packages/49/03/49f45bfaf7df511a662d1edb8209773032257b34a09a370b667d15b7b36e/delta_spark-4.5.0-py3-none-any.whl", hash = "sha256:0c667f9ef4bf2952d687b6fa7a9f6ab8d6e103e3adb67361500a5081237bd021", size = 54969, upload-time = "2026-12-12T02:02:43.2Z" },
 ]
 
 [[package]]
@@ -616,12 +616,12 @@ wheels = [
 
 [[package]]
 name = "pyspark"
-version = "4.2.0"
+version = "4.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "py4j" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c3/33/c987434f5d50aa802779a004ca0fd45ee4350caab50554ad7283d5a22b50/pyspark-4.2.0.tar.gz", hash = "sha256:5ad689d53570ee1674193fd4f9bda065f0db3be9363a27d2a3406cc457b70b61", size = 450129423, upload-time = "2026-07-14T22:16:46Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/46/b2/4e28aaffe28db4745ac5df3ee9115719c1b5da5cce4106bee99c82d1eb2c/pyspark-4.3.0.tar.gz", hash = "sha256:e8c517948eff7088a7aa07449aa8eafa4a15a8d50319de2525a6fd26622476c6", size = 455910862, upload-time = "2026-10-30T15:30:57.079Z" }
 
 [[package]]
 name = "pytest"
